@@ -205,8 +205,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
 }
 
+const fallbackAppStateValue: AppStateValue = {
+  ...defaultState,
+  toggleFavourite: () => false,
+  isFavourite: () => false,
+  enroll: () => {},
+  isEnrolled: () => false,
+  toggleChallenge: () => false,
+  isChallengeDone: () => false,
+  toggleInterest: () => false,
+  saveProfile: () => {},
+  saveProfilePreferences: () => {},
+  setQuizScore: () => {},
+  setCourseProgress: () => {},
+  toggleReminder: () => false,
+  markNotificationRead: () => {},
+  markAllNotificationsRead: () => {},
+  clearNotifications: () => {},
+};
+
 export function useAppState() {
   const ctx = useContext(AppStateContext);
-  if (!ctx) throw new Error("useAppState must be used inside AppStateProvider");
-  return ctx;
+  return ctx || fallbackAppStateValue;
 }

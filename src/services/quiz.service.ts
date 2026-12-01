@@ -507,7 +507,7 @@ export const quizService = {
 
   createQuiz(payload: QuizPayload) {
     const quizType = payload.quizType || (payload.moduleId ? "MODULE" : "PRACTICE");
-    return apiClient.post<ApiResponse<Quiz>>("/quizzes", {
+    const body: Record<string, any> = {
       ...payload,
       quizType,
       durationMinutes: num(payload.durationMinutes, 20),
@@ -517,7 +517,20 @@ export const quizService = {
       randomizeQuestions: payload.randomizeQuestions ?? (payload as any).shuffleQuestions ?? true,
       showResultImmediately: payload.showResultImmediately !== false,
       showCorrectAnswers: payload.showCorrectAnswers !== false,
-    });
+    };
+
+    if (quizType === "PRACTICE") {
+      delete body.moduleId;
+    } else if (quizType === "MODULE") {
+      if (payload.moduleId) {
+        body.moduleId = payload.moduleId;
+      }
+      if (payload.courseId) {
+        body.courseId = payload.courseId;
+      }
+    }
+
+    return apiClient.post<ApiResponse<Quiz>>("/quizzes", body);
   },
 
   uploadQuestionBank(file: File, courseId?: string, moduleId?: string, learningSector?: "IT" | "KIDS") {
@@ -547,11 +560,15 @@ export const quizService = {
 
   async updateQuiz(quizId: string, payload: Partial<QuizPayload>) {
     const quizType = payload.quizType || (payload.moduleId ? "MODULE" : undefined);
+    const body: Record<string, any> = {
+      ...payload,
+      ...(quizType ? { quizType } : {}),
+    };
+    if (quizType === "PRACTICE") {
+      delete body.moduleId;
+    }
     try {
-      return await apiClient.put<ApiResponse<Quiz>>(`/quizzes/${quizId}`, {
-        ...payload,
-        ...(quizType ? { quizType } : {}),
-      });
+      return await apiClient.put<ApiResponse<Quiz>>(`/quizzes/${quizId}`, body);
     } catch (err: any) {
       if (
         err?.response?.data?.code === "QUIZ_007" ||

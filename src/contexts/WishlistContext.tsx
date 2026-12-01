@@ -14,6 +14,9 @@ import { useAuth } from "@/contexts/AuthContext";
 export interface WishlistItem {
   id: string;
   productId?: string;
+  referenceId?: string;
+  productTitle?: string;
+  productType?: string;
   courseId: string;
   title: string;
   thumbnail: string;
@@ -26,6 +29,8 @@ export interface WishlistItem {
   category: string;
   lessons?: number;
   reviewsCount?: number;
+  totalDurationMinutes?: number;
+  wishlisted?: boolean;
 }
 
 interface WishlistContextType {
@@ -33,9 +38,9 @@ interface WishlistContextType {
   itemCount: number;
   loading: boolean;
   addToWishlist: (item: WishlistItem | string) => Promise<void>;
-  removeFromWishlist: (courseId: string) => Promise<void>;
+  removeFromWishlist: (idOrCourseId: string) => Promise<void>;
   toggleWishlist: (item: WishlistItem | string) => Promise<boolean>;
-  isInWishlist: (courseId: string) => boolean;
+  isInWishlist: (idOrCourseId: string) => boolean;
   clearWishlist: () => Promise<void>;
   refreshWishlist: () => Promise<void>;
 }
@@ -49,27 +54,38 @@ const num = (v: unknown, fallback = 0): number => {
   return Number.isFinite(n) ? (n as number) : fallback;
 };
 
-const normalizeDTO = (d: WishlistItemDTO, existing?: WishlistItem): WishlistItem => ({
-  id: d.id ?? d.wishlistId ?? existing?.id ?? `wl-${d.courseId}`,
-  productId: (d as any).productId ? String((d as any).productId) : existing?.productId,
-  courseId: String(d.courseId),
-  title: d.title ?? d.courseTitle ?? existing?.title ?? "",
-  thumbnail: d.thumbnailUrl ?? d.thumbnail ?? existing?.thumbnail ?? "",
-  instructor: d.instructor ?? d.instructorName ?? existing?.instructor ?? "",
-  price: num(d.price ?? d.basePrice ?? existing?.price, 0),
-  discountedPrice:
-    d.discountedPrice != null
-      ? num(d.discountedPrice)
-      : d.effectivePrice != null
-        ? num(d.effectivePrice)
-        : existing?.discountedPrice,
-  rating: num(d.rating ?? d.avgRating ?? existing?.rating, 0),
-  students: num(d.students ?? d.enrollmentCount ?? d.totalStudents ?? existing?.students, 0),
-  level: d.level ?? existing?.level ?? "",
-  category: d.category ?? d.categoryName ?? existing?.category ?? "Other",
-  lessons: d.lessons ?? d.totalLessons ?? existing?.lessons,
-  reviewsCount: d.reviewsCount ?? d.totalReviews ?? existing?.reviewsCount,
-});
+const normalizeDTO = (d: WishlistItemDTO, existing?: WishlistItem): WishlistItem => {
+  const pId = String(d.productId || (d as any).product_id || existing?.productId || "");
+  const cId = String(d.referenceId || d.courseId || pId || existing?.courseId || "");
+  const resolvedPid = pId || cId;
+
+  return {
+    id: d.id ?? d.wishlistId ?? resolvedPid ?? existing?.id ?? `wl-${cId}`,
+    productId: resolvedPid,
+    referenceId: cId,
+    productTitle: d.productTitle ?? d.title ?? existing?.productTitle,
+    productType: d.productType ?? existing?.productType ?? "COURSE",
+    courseId: cId,
+    title: d.productTitle ?? d.title ?? d.courseTitle ?? existing?.title ?? "",
+    thumbnail: d.thumbnailUrl ?? d.thumbnail ?? existing?.thumbnail ?? "",
+    instructor: d.instructor ?? d.instructorName ?? existing?.instructor ?? "",
+    price: num(d.price ?? d.basePrice ?? existing?.price, 0),
+    discountedPrice:
+      d.discountedPrice != null
+        ? num(d.discountedPrice)
+        : d.effectivePrice != null
+          ? num(d.effectivePrice)
+          : existing?.discountedPrice,
+    rating: num(d.rating ?? d.avgRating ?? existing?.rating, 0),
+    students: num(d.students ?? d.enrollmentCount ?? d.totalStudents ?? existing?.students, 0),
+    level: d.level ?? existing?.level ?? "",
+    category: d.categoryName ?? d.category ?? existing?.category ?? "Other",
+    lessons: d.lessons ?? d.totalLessons ?? existing?.lessons,
+    reviewsCount: d.reviewsCount ?? d.totalReviews ?? existing?.reviewsCount,
+    totalDurationMinutes: d.totalDurationMinutes ?? existing?.totalDurationMinutes,
+    wishlisted: d.wishlisted ?? true,
+  };
+};
 
 const readLocal = (): WishlistItem[] => {
   try {
@@ -87,7 +103,10 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [loading, setLoading] = useState(false);
 
   const syncedForUser = useRef<string | null>(null);
-  const isStudent = !!user && (String(user.role || "").toLowerCase() === "student" || String(user.role || "").toLowerCase() === "kids");
+  const isStudent =
+    !!user &&
+    (String(user.role || "").toLowerCase() === "student" ||
+      String(user.role || "").toLowerCase() === "kids");
 
   // Persist locally for guests / offline resilience
   useEffect(() => {
@@ -104,8 +123,21 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       const dtos = await wishlistService.list();
       setItems((prev) => {
-        const byId = new Map(prev.map((i) => [i.courseId, i]));
-        return dtos.map((d) => normalizeDTO(d, byId.get(String(d.courseId))));
+        const byId = new Map(
+          prev.flatMap((i) => [
+            [i.courseId, i],
+            [i.productId || "", i],
+            [i.id, i],
+          ]),
+        );
+        return dtos.map((d) =>
+          normalizeDTO(
+            d,
+            byId.get(String(d.productId || "")) ||
+              byId.get(String(d.courseId || "")) ||
+              byId.get(String(d.id || "")),
+          ),
+        );
       });
     } catch (e) {
       console.warn("[wishlist] backend sync failed, falling back to local", e);
@@ -126,14 +158,16 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     void refreshWishlist();
   }, [user, isStudent, refreshWishlist]);
 
-  // Optimistically add locally and then sync via backend toggle.
+  // Optimistically add locally and then sync via backend toggle with productId
   const addToWishlist = useCallback(
     async (item: WishlistItem | string) => {
       const normalized: WishlistItem =
         typeof item === "string"
           ? {
               id: `wl-${item}`,
+              productId: String(item),
               courseId: String(item),
+              referenceId: String(item),
               title: "",
               thumbnail: "",
               instructor: "",
@@ -143,34 +177,86 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               level: "",
               category: "Other",
             }
-          : { ...item, courseId: String(item.courseId) };
-      const already = items.some((i) => i.courseId === normalized.courseId);
+          : {
+              ...item,
+              productId: item.productId || item.courseId,
+              courseId: String(item.courseId || item.productId),
+            };
+
+      const targetProductId = normalized.productId || normalized.courseId;
+      const already = items.some(
+        (i) =>
+          i.courseId === normalized.courseId ||
+          (normalized.productId && i.productId === normalized.productId) ||
+          i.id === normalized.id,
+      );
+
       if (!already) setItems((prev) => [...prev, normalized]);
       if (!isStudent) return;
+
       try {
-        const res = await wishlistService.add(normalized.courseId);
+        const res = await wishlistService.add({
+          productId: targetProductId,
+          courseId: normalized.courseId,
+        });
         if (!res) {
-          setItems((prev) => prev.filter((i) => i.courseId !== normalized.courseId));
+          setItems((prev) =>
+            prev.filter(
+              (i) =>
+                i.courseId !== normalized.courseId &&
+                (!normalized.productId || i.productId !== normalized.productId),
+            ),
+          );
         } else {
           void refreshWishlist();
         }
       } catch (e) {
         console.warn("[wishlist] add failed", e);
-        if (!already) setItems((prev) => prev.filter((i) => i.courseId !== normalized.courseId));
+        if (!already) {
+          setItems((prev) =>
+            prev.filter(
+              (i) =>
+                i.courseId !== normalized.courseId &&
+                (!normalized.productId || i.productId !== normalized.productId),
+            ),
+          );
+        }
+        throw e;
       }
     },
-    [isStudent, items, refreshWishlist]
+    [isStudent, items, refreshWishlist],
   );
 
-  // Optimistically remove locally and call backend delete/toggle.
+  // Optimistically remove locally and call backend delete/toggle with productId
   const removeFromWishlist = useCallback(
-    async (courseId: string) => {
-      const id = String(courseId);
+    async (idOrCourseId: string) => {
+      const id = String(idOrCourseId).trim();
       const snapshot = items;
-      setItems((prev) => prev.filter((i) => i.courseId !== id));
+      const matched = items.find(
+        (i) =>
+          i.courseId === id ||
+          i.productId === id ||
+          i.referenceId === id ||
+          i.id === id,
+      );
+      const targetProductId = matched?.productId || matched?.courseId || id;
+
+      setItems((prev) =>
+        prev.filter(
+          (i) =>
+            i.courseId !== id &&
+            i.productId !== id &&
+            i.referenceId !== id &&
+            i.id !== id,
+        ),
+      );
+
       if (!isStudent) return;
       try {
-        const res = await wishlistService.remove(id);
+        const res = await wishlistService.remove({
+          productId: targetProductId,
+          courseId: matched?.courseId,
+        });
         if (res.wishlisted) {
           setItems(snapshot);
         } else {
@@ -179,15 +265,25 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } catch (e) {
         console.warn("[wishlist] remove failed", e);
         setItems(snapshot);
+        throw e;
       }
     },
-    [isStudent, items]
+    [isStudent, items, refreshWishlist],
   );
 
   const toggleWishlist = useCallback(
     async (item: WishlistItem | string) => {
-      const id = typeof item === "string" ? String(item) : String(item.courseId);
-      const present = items.some((i) => i.courseId === id);
+      const id =
+        typeof item === "string"
+          ? String(item)
+          : String(item.productId || item.courseId || item.id);
+      const present = items.some(
+        (i) =>
+          i.courseId === id ||
+          i.productId === id ||
+          i.referenceId === id ||
+          i.id === id,
+      );
       if (present) {
         await removeFromWishlist(id);
         return false;
@@ -195,12 +291,22 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       await addToWishlist(item);
       return true;
     },
-    [items, addToWishlist, removeFromWishlist]
+    [items, addToWishlist, removeFromWishlist],
   );
 
   const isInWishlist = useCallback(
-    (courseId: string) => items.some((item) => item.courseId === String(courseId)),
-    [items]
+    (idOrCourseId: string) => {
+      const target = String(idOrCourseId).trim();
+      if (!target) return false;
+      return items.some(
+        (item) =>
+          item.courseId === target ||
+          item.productId === target ||
+          item.referenceId === target ||
+          item.id === target,
+      );
+    },
+    [items],
   );
 
   const clearWishlist = useCallback(async () => {
@@ -208,8 +314,14 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setItems([]);
     if (!isStudent) return;
     try {
-      // Clearing will remove each course through the toggle-only endpoint.
-      await Promise.all(snapshot.map((i) => wishlistService.remove(i.courseId)));
+      await Promise.all(
+        snapshot.map((i) =>
+          wishlistService.remove({
+            productId: i.productId || i.courseId,
+            courseId: i.courseId,
+          }),
+        ),
+      );
     } catch (e) {
       console.warn("[wishlist] clear failed", e);
       void refreshWishlist();
@@ -237,7 +349,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isInWishlist,
       clearWishlist,
       refreshWishlist,
-    ]
+    ],
   );
 
   return <WishlistContext.Provider value={value}>{children}</WishlistContext.Provider>;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Brain, Sparkles, Target, Loader2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { QuizDialog } from "@/components/kidz/KidzQuizDialog";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ export function QuizzesPage() {
     "Timed quizzes with instant feedback and interactive scores.",
   );
 
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"quizzes" | "practice">("quizzes");
   const [activeQuiz, setActiveQuiz] = useState<{ id: string; title: string } | null>(null);
   const { quizScores } = useAppState();
@@ -221,8 +222,8 @@ export function QuizzesPage() {
                   </div>
 
                   <Button
-                    onClick={() => setActiveQuiz({ id: pt.id, title: pt.title })}
-                    className="w-full rounded-full bg-blue-600 py-5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95"
+                    onClick={() => navigate(`/kidz/practice-tests/${pt.id}`)}
+                    className="w-full rounded-full bg-blue-600 py-5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 active:scale-95 cursor-pointer"
                   >
                     {attempted ? "Retry Practice Test" : "Start Practice Test"}
                   </Button>

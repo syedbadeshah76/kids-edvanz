@@ -52,10 +52,11 @@ function normalizeList(response: unknown): UserNotification[] {
 
 class NotificationsService {
   private unreadCountCache: number | null = null;
-private unreadCountCachedAt = 0;
-private unreadCountRequest: Promise<number> | null = null;
+  private unreadCountCachedAt = 0;
+  private unreadCountRequest: Promise<number> | null = null;
 
-private readonly UNREAD_COUNT_CACHE_TTL = 30_000;
+  // Cache count for 2 minutes to prevent redundant network bursts
+  private readonly UNREAD_COUNT_CACHE_TTL = 120_000;
 
 private invalidateUnreadCount(): void {
   this.unreadCountCache = null;

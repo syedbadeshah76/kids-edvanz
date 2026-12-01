@@ -172,6 +172,94 @@ export interface CourseProgressDTO {
   completedLessonIds: string[];
 }
 
+export interface StudentCoursesSummaryDTO {
+  enrolled: number;
+  inProgress: number;
+  completed: number;
+  hoursLearned: number;
+}
+
+export interface StudentCourseItemDTO {
+  courseId: string;
+  id?: string;
+  title: string;
+  thumbnailUrl?: string;
+  progressPercentage: number;
+  completedLessons: number;
+  totalLessons: number;
+  status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | string;
+  reminder?: any;
+}
+
+export interface StudentCoursesResponseDTO {
+  summary: StudentCoursesSummaryDTO;
+  courses: {
+    content: StudentCourseItemDTO[];
+    totalElements?: number;
+    totalPages?: number;
+    size?: number;
+    number?: number;
+  };
+}
+
+export interface StudentCourseDetailModuleQuizDTO {
+  quizId: string;
+  title: string;
+  durationMinutes: number;
+  questionCount: number;
+  passingPercentage: number;
+  attempted?: boolean;
+  passed?: boolean;
+  score?: number;
+  remainingAttempts?: number;
+  available?: boolean;
+}
+
+export interface StudentCourseDetailLessonDTO {
+  id?: string;
+  lessonId?: string;
+  title: string;
+  duration?: string;
+  durationMinutes?: number;
+  durationSeconds?: number;
+  videoUrl?: string;
+  completed?: boolean;
+  isCompleted?: boolean;
+  inProgress?: boolean;
+  orderIndex?: number;
+  description?: string;
+}
+
+export interface StudentCourseDetailModuleDTO {
+  moduleId: string;
+  id?: string;
+  title: string;
+  description?: string | null;
+  durationMinutes?: number;
+  progressPercentage?: number;
+  completed?: boolean;
+  optional?: boolean;
+  lessons: StudentCourseDetailLessonDTO[];
+  quiz?: StudentCourseDetailModuleQuizDTO | null;
+}
+
+export interface StudentCourseDetailDTO {
+  courseId: string;
+  id?: string;
+  title: string;
+  description?: string;
+  thumbnailUrl?: string;
+  totalModules: number;
+  completedModules: number;
+  totalLessons: number;
+  completedLessons: number;
+  completedQuizzes: number;
+  totalQuizzes: number;
+  progressPercentage: number;
+  status: string;
+  modules: StudentCourseDetailModuleDTO[];
+}
+
 export interface LessonSessionDTO {
   lessonId: string;
   watchedSeconds: number;
@@ -361,8 +449,13 @@ export interface StudentAchievementsResponse {
 export interface StreakDTO {
   currentStreak: number;
   longestStreak: number;
-  lastActiveDate: string;
-  streakFreezeRemaining: number;
+  totalActiveDays?: number;
+  nextMilestone?: number;
+  progressPercentage?: number;
+  activeToday?: boolean;
+  lastActivityDate?: string;
+  lastActiveDate?: string;
+  streakFreezeRemaining?: number;
 }
 
 // ----------------------------------------------------
@@ -506,3 +599,82 @@ export interface PaymentVerifyResponse {
   orderId: string;
   message?: string;
 }
+
+// ----------------------------------------------------
+// Course Leaderboard Models
+// ----------------------------------------------------
+export interface CourseLeaderboardEntry {
+  rank: number;
+  studentId: string;
+  fullName: string;
+  obtainedMarks: number;
+  totalMarks: number;
+  percentage: number;
+  avatar?: string;
+}
+
+export interface CourseLeaderboardResponse {
+  courseId: string;
+  quizId?: string;
+  quizTitle?: string;
+  leaderboard: CourseLeaderboardEntry[];
+}
+
+// ----------------------------------------------------
+// Kidz Category Models
+// ----------------------------------------------------
+export interface KidzCategoryDTO {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  color?: string | null;
+  iconUrl?: string;
+  isActive?: boolean;
+  courseCount?: number;
+  studentCount?: number;
+  totalCourses?: number;
+  totalStudents?: number;
+  parentId?: string | null;
+  learningSector?: "KIDS" | "IT" | string;
+  subcategories?: KidzCategoryDTO[];
+}
+
+export interface KidzCategorySummaryDTO {
+  totalCategories: number;
+  activeCategories: number;
+  totalCourses: number;
+  totalStudents: number;
+}
+
+// ----------------------------------------------------
+// Wishlist Types (matching GET /wishlist & POST /wishlist/toggle)
+// ----------------------------------------------------
+export interface KidzWishlistItemDTO {
+  productId: string;
+  productTitle: string;
+  referenceId: string;
+  productType: "COURSE" | "LIVE_COURSE" | string;
+  thumbnailUrl?: string;
+  categoryId?: string;
+  categoryName?: string;
+  level?: string;
+  discountedPrice?: number;
+  price?: number;
+  avgRating?: number | null;
+  totalDurationMinutes?: number | null;
+  wishlisted: boolean;
+}
+
+export interface KidzWishlistToggleRequestDTO {
+  productId: string;
+  courseId?: string;
+}
+
+export interface KidzWishlistToggleResponseDTO {
+  wishlisted: boolean;
+  message?: string;
+}
+
+
+

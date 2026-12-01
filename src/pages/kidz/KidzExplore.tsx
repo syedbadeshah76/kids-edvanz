@@ -249,7 +249,7 @@ export function ExplorePage() {
   const realCourses: Course[] = useMemo(() => {
     if (courseType === "LIVE") {
       return liveCourses
-        .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS")
+        .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS" && c.isPublished !== false)
         .map((c, idx) => {
         const resolvedCategory =
           (c.categoryId ? categoryMap.get(c.categoryId) : undefined) ||
@@ -259,8 +259,12 @@ export function ExplorePage() {
         const normalizedLvl = normalizeLevel(c.level);
         const free = isCourseFree(c);
 
+        const pid = c.productId || (c as any).product_id || (c as any).liveCourseProductId || (c as any).catalogProductId;
+
         return {
           id: c.id,
+          productId: pid,
+          product_id: pid,
           categoryId: c.categoryId,
           title: c.title,
           teacher: c.instructorName || c.instructor?.fullName || "Live Instructor",
@@ -285,7 +289,7 @@ export function ExplorePage() {
     }
 
     return recordedCourses
-      .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS")
+      .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS" && c.isPublished !== false)
       .map((c, idx) => {
         const resolvedCategory =
           (c.categoryId ? categoryMap.get(c.categoryId) : undefined) ||
@@ -295,8 +299,12 @@ export function ExplorePage() {
         const normalizedLvl = normalizeLevel(c.level);
         const free = isCourseFree(c);
 
+        const pid = c.productId || (c as any).product_id || (c as any).liveCourseProductId || (c as any).catalogProductId;
+
         return {
           id: c.id,
+          productId: pid,
+          product_id: pid,
           categoryId: c.categoryId,
           title: c.title,
           teacher: c.instructorName || "Instructor",

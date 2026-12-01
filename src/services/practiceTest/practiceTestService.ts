@@ -218,24 +218,24 @@ function normalizeSummary(q: any, fallbackCourseId = ""): PracticeTestSummary | 
   };
 }
 
-const DEFAULT_TESTS: PracticeTestSummary[] = [
-  {
-    id: "a96366b5-67d1-4a4c-a7f9-1a624c96d1e7",
-    courseId: "4a35ff18-3759-431f-9a3c-31dd352b3d75",
-    title: "Python Data Science Assessment",
-    description:
-      "Test your knowledge of Python, data structures, analysis, and core algorithms.",
-    thumbnail: THUMB,
-    passPercentage: 50,
-    questionCount: 10,
-    durationMinutes: 45,
-    averageScore: 0,
-    maxAttempts: 3,
-    category: "Data Science",
-    difficulty: "Intermediate",
-    status: "PUBLISHED",
-  },
-];
+// const DEFAULT_TESTS: PracticeTestSummary[] = [
+//   {
+//     id: "a96366b5-67d1-4a4c-a7f9-1a624c96d1e7",
+//     courseId: "4a35ff18-3759-431f-9a3c-31dd352b3d75",
+//     title: "Python Data Science Assessment",
+//     description:
+//       "Test your knowledge of Python, data structures, analysis, and core algorithms.",
+//     thumbnail: THUMB,
+//     passPercentage: 50,
+//     questionCount: 10,
+//     durationMinutes: 45,
+//     averageScore: 0,
+//     maxAttempts: 3,
+//     category: "Data Science",
+//     difficulty: "Intermediate",
+//     status: "PUBLISHED",
+//   },
+// ];
 
 export const practiceTestService = {
   /** Fetch practice tests list (GET /api/quizzes/course/{courseId}/practice-tests) */
@@ -509,8 +509,18 @@ export const practiceTestService = {
               score: item.score,
               maxScore: item.maxScore,
             }));
-            writeLS(LS_HISTORY_PREFIX + strId, mapped);
-            return mapped;
+
+            // Merge with local history to ensure immediate availability after submission
+            const localHist = readLS<AttemptHistoryItem[]>(LS_HISTORY_PREFIX + strId) ?? [];
+            const merged = [...mapped];
+            localHist.forEach((lh) => {
+              if (lh.attemptId && !merged.some((m) => m.attemptId === lh.attemptId)) {
+                merged.unshift(lh);
+              }
+            });
+
+            writeLS(LS_HISTORY_PREFIX + strId, merged);
+            return merged;
           }
         } catch {
           /* Fallback to local storage if API error */
@@ -610,14 +620,21 @@ export const practiceTestService = {
       try {
         const res = await apiClient.get(`/quizzes/attempts/${attemptId}/questions`);
         const payload = res?.data ?? res;
-        rawQuestions = Array.isArray(payload)
+        const list = Array.isArray(payload)
           ? payload
+          : Array.isArray(payload?.data)
+          ? payload.data
           : Array.isArray(payload?.content)
           ? payload.content
           : Array.isArray(payload?.questions)
           ? payload.questions
           : [];
-      } catch {
+        if (list.length > 0) {
+          rawQuestions = list;
+        }
+      } catch {}
+
+      if (!rawQuestions.length) {
         try {
           rawQuestions = await quizService.getAttemptQuestions(attemptId);
         } catch {
@@ -671,15 +688,24 @@ export const practiceTestService = {
           try {
             const res = await apiClient.get(`/quizzes/attempts/${attemptId}/questions`);
             const payload = res?.data ?? res;
-            rawQuestions = Array.isArray(payload)
+            const list = Array.isArray(payload)
               ? payload
+              : Array.isArray(payload?.data)
+              ? payload.data
               : Array.isArray(payload?.content)
               ? payload.content
               : Array.isArray(payload?.questions)
               ? payload.questions
               : [];
-          } catch {
-            rawQuestions = await quizService.getAttemptQuestions(attemptId);
+            if (list.length > 0) {
+              rawQuestions = list;
+            }
+          } catch {}
+
+          if (!rawQuestions.length) {
+            try {
+              rawQuestions = await quizService.getAttemptQuestions(attemptId);
+            } catch {}
           }
 
           const now = new Date().toISOString();

@@ -191,6 +191,7 @@ const CourseDetail = () => {
   const [openModule, setOpenModule] = useState<number | null>(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLesson, setPreviewLesson] = useState<Lesson | null>(null);
+  const [imgError, setImgError] = useState(false);
 
   const [reviews, setReviews] = useState<CourseReview[]>([]);
   const [reviewsVisible, setReviewsVisible] = useState(2);
@@ -272,7 +273,8 @@ const CourseDetail = () => {
 
   const isStudent = user?.role === "student" || user?.role === "kids";
   const isAdminOrInstructor = isAuthenticated && !isStudent;
-  const wishlisted = id ? isInWishlist(id) : false;
+  const initialTargetProductId = (course as any)?.productId || (course as any)?.product_id || id;
+  const wishlisted = Boolean(id && (isInWishlist(id) || (initialTargetProductId && isInWishlist(initialTargetProductId))));
 
   const location = useLocation();
   const isLiveHint = !!(location.state?.isLive || location.state?.courseType === "LIVE" || location.state?.courseType === "Live Course");
@@ -281,6 +283,7 @@ const CourseDetail = () => {
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    setImgError(false);
     setLoadingCourse(true);
     setResolvedInstructorName("");
     setResolvedInstructorId("");
@@ -825,12 +828,14 @@ const CourseDetail = () => {
       navigate("/login");
       return;
     }
+    const resolvedPid = (c as any)?.productId || (c as any)?.product_id || c.id;
     if (wishlisted) {
-      removeFromWishlist(c.id);
+      removeFromWishlist(resolvedPid || c.id);
     } else {
       addToWishlist({
         id: `wish-${c.id}`,
         courseId: c.id,
+        productId: resolvedPid,
         title: c.title,
         thumbnail,
         instructor: instructorName,
@@ -945,10 +950,11 @@ const CourseDetail = () => {
             {/* Video hero */}
             <div className="bg-card rounded-2xl overflow-hidden border border-border shadow-sm">
               <div className="relative aspect-video bg-muted">
-                {thumbnail ? (
+                {thumbnail && !imgError ? (
                   <img
                     src={thumbnail}
                     alt={c.title}
+                    onError={() => setImgError(true)}
                     className="absolute inset-0 w-full h-full object-cover"
                   />
                 ) : (

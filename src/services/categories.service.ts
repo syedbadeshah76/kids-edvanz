@@ -28,6 +28,18 @@ import type {
 
 const BASE = "/categories";
 
+const isStaffUser = (): boolean => {
+  try {
+    const raw = localStorage.getItem("Edvanz_user");
+    if (!raw) return false;
+    const u = JSON.parse(raw);
+    const r = String(u.role || "").toLowerCase();
+    return r === "admin" || r === "instructor";
+  } catch {
+    return false;
+  }
+};
+
 // ---------- helpers ----------
 
 type Envelope<T> = {
@@ -156,13 +168,14 @@ function toCreatePayload(req: CreateCategoryRequest) {
     name: req.name.trim(),
     slug: req.slug.trim(),
     description: (req.description ?? "").trim(),
+    parentId: req.parentId || null,
+    sortOrder: typeof req.sortOrder === "number" ? req.sortOrder : 0,
+    color: req.color || "#2563EB",
+    learningSector: (req.learningSector || getLearningSector()).toUpperCase(),
   };
-  if (req.learningSector) payload.learningSector = req.learningSector;
-  if (req.iconUrl && req.iconUrl.trim()) payload.iconUrl = req.iconUrl.trim();
-  if (req.color) payload.color = req.color;
-  if (req.parentId) payload.parentId = req.parentId;
-  if (typeof req.sortOrder === "number") payload.sortOrder = req.sortOrder;
-  if (req.metadata) payload.metadata = req.metadata;
+  if (req.iconUrl && req.iconUrl.trim()) {
+    payload.iconUrl = req.iconUrl.trim();
+  }
   return payload;
 }
 
@@ -173,10 +186,10 @@ function toUpdatePayload(req: UpdateCategoryRequest) {
   if (req.description !== undefined) out.description = req.description.trim();
   if (req.iconUrl !== undefined) out.iconUrl = req.iconUrl?.trim() || null;
   if (req.color !== undefined) out.color = req.color;
-  if (req.parentId !== undefined) out.parentId = req.parentId; // null = top-level
+  if (req.parentId !== undefined) out.parentId = req.parentId || null;
   if (req.sortOrder !== undefined) out.sortOrder = req.sortOrder;
-  if (req.metadata !== undefined) out.metadata = req.metadata;
   if (req.status !== undefined) out.status = req.status;
+  if (req.learningSector !== undefined) out.learningSector = req.learningSector.toUpperCase();
   return out;
 }
 
@@ -247,10 +260,144 @@ function buildTree(flat: Category[]): Category[] {
 }
 
 export const categoriesService = {
+  /**
+   * GET /admin/categories?page=0&size=20
+   * Admin paginated list of categories with course & student counts
+   */
+  async getAdminCategories(
+    params: GetCategoriesParams & { size?: number } = {},
+  ): Promise<ApiResponse<Category[]>> {
+    const query: Record<string, string | number> = {
+      page: params.page ?? 0,
+      size: params.size ?? params.limit ?? 100,
+    };
+    if (params.search?.trim()) query.search = params.search.trim();
+    if (params.status && params.status !== "all") query.status = params.status;
+    if (params.parentId !== undefined && params.parentId !== null) query.parentId = params.parentId;
+    if (params.sortBy) query.sortBy = params.sortBy;
+    if (params.sortOrder) query.sortOrder = params.sortOrder;
+    if (params.learningSector) query.learningSector = params.learningSector;
+
+    try {
+      const raw = await apiClient.get<any>("/admin/categories", {
+        params: query,
+      });
+      const res = toApiResponse<any>(raw);
+      const data = res.data ?? raw;
+      const rawList = pickArray(data);
+      let list = rawList.map(normalizeCategory);
+
+      if (params.learningSector) {
+        const sec = params.learningSector.toUpperCase();
+        list = list.filter((cat) => {
+          const catSec = (cat.learningSector || (sec === "KIDS" ? "" : "IT")).toUpperCase();
+          return sec === "KIDS" ? catSec === "KIDS" : catSec !== "KIDS";
+        });
+      }
+
+      const meta: PaginationMeta = {
+        currentPage: Number(data?.number ?? data?.pageable?.pageNumber ?? query.page),
+        totalPages: Number(data?.totalPages ?? 1),
+        totalItems: Number(data?.totalElements ?? list.length),
+        itemsPerPage: Number(data?.size ?? data?.pageable?.pageSize ?? query.size),
+        hasNextPage: !data?.last,
+        hasPrevPage: !data?.first,
+      };
+
+      return {
+        success: true,
+        data: list,
+        message: res.message || "",
+        meta,
+      };
+    } catch (err) {
+      console.warn("Failed to fetch /admin/categories:", err);
+      throw err;
+    }
+  },
+
+  /**
+   * GET /admin/categories/summary
+   * Returns aggregated category summary stats from the backend
+   */
+  async getAdminCategoriesSummary(
+    learningSector?: string,
+  ): Promise<ApiResponse<CategoryStats>> {
+    const query: Record<string, string> = {};
+    if (learningSector) query.learningSector = learningSector;
+
+    try {
+      const raw = await apiClient.get<any>("/admin/categories/summary", {
+        params: Object.keys(query).length > 0 ? query : undefined,
+      });
+      const data = (raw && typeof raw === "object" && "data" in raw ? raw.data : raw) as any;
+      const stats: CategoryStats = {
+        totalCategories: Number(data?.totalCategories ?? 0),
+        activeCategories: Number(data?.activeCategories ?? 0),
+        totalCourses: Number(data?.totalCourses ?? 0),
+        totalStudents: Number(data?.totalStudents ?? 0),
+      };
+      return {
+        success: true,
+        data: stats,
+        message: "",
+      };
+    } catch (err) {
+      console.warn("Failed to fetch /admin/categories/summary:", err);
+      throw err;
+    }
+  },
+
+  async createAdminCategory(
+    payload: CreateCategoryRequest,
+  ): Promise<ApiResponse<Category>> {
+    return this.createCategory(payload);
+  },
+
+  async updateAdminCategory(
+    id: string,
+    payload: UpdateCategoryRequest,
+  ): Promise<ApiResponse<Category>> {
+    return this.updateCategory(id, payload);
+  },
+
+  async deleteAdminCategory(id: string): Promise<ApiResponse<null>> {
+    return this.deleteCategory(id);
+  },
+
+  async getAdminCategoryById(id: string): Promise<ApiResponse<Category>> {
+    try {
+      const raw = await apiClient.get<unknown>(`/admin/categories/${encodeURIComponent(id)}`);
+      const res = toApiResponse<unknown>(raw);
+      if (res.data) return { ...res, data: normalizeCategory(res.data) };
+    } catch {
+      // fallback
+    }
+    const raw = await apiClient.get<unknown>(`${BASE}/${encodeURIComponent(id)}`);
+    const res = toApiResponse<unknown>(raw);
+    return { ...res, data: normalizeCategory(res.data) };
+  },
+
   /** Flat list from categories endpoint */
   async getCategories(
     params: GetCategoriesParams = {},
   ): Promise<ApiResponse<Category[]>> {
+    // If staff/admin, fetch real categories from /admin/categories
+    if (isStaffUser()) {
+      try {
+        const adminRes = await this.getAdminCategories({
+          ...params,
+          page: params.page ?? 0,
+          size: params.limit ?? 100,
+        });
+        if (adminRes.data && adminRes.data.length > 0) {
+          return adminRes;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
     const query: Record<string, string | number> = {};
     if (params.search?.trim()) query.search = params.search.trim();
     if (params.status && params.status !== "all") query.status = params.status;
@@ -311,6 +458,14 @@ export const categoriesService = {
   },
 
   async getCategoryById(id: string): Promise<ApiResponse<Category>> {
+    if (isStaffUser()) {
+      try {
+        const adminRes = await this.getAdminCategoryById(id);
+        if (adminRes.data) return adminRes;
+      } catch {
+        // fallback
+      }
+    }
     const raw = await apiClient.get<unknown>(`${BASE}/${id}`);
     const res = toApiResponse<unknown>(raw);
     return { ...res, data: normalizeCategory(res.data) };
@@ -348,11 +503,25 @@ export const categoriesService = {
     };
   },
 
-  /** Client-side aggregate — backend has no /stats endpoint. Reuses tree to avoid duplicate network calls. */
+  /**
+   * Get category summary stats:
+   * 1. Tries backend GET /admin/categories/summary
+   * 2. Falls back to client-side computeStats(tree) if not available
+   */
   async getCategoryStats(
     treeParam?: Category[],
+    learningSector?: string,
   ): Promise<ApiResponse<CategoryStats>> {
-    const tree = treeParam ?? (await this.getCategoryTree()).data;
+    try {
+      const summaryRes = await this.getAdminCategoriesSummary(learningSector);
+      if (summaryRes.success && summaryRes.data && typeof summaryRes.data.totalCategories === "number") {
+        return summaryRes;
+      }
+    } catch {
+      // Fallback below
+    }
+
+    const tree = treeParam ?? (await this.getCategoryTree(learningSector)).data;
     return {
       success: true,
       data: computeStats(tree),
@@ -363,7 +532,8 @@ export const categoriesService = {
   async createCategory(
     payload: CreateCategoryRequest,
   ): Promise<ApiResponse<Category>> {
-    const raw = await apiClient.post<unknown>(BASE, toCreatePayload(payload));
+    const body = toCreatePayload(payload);
+    const raw = await apiClient.post<unknown>(BASE, body);
     const res = toApiResponse<unknown>(raw, "Category created successfully");
     return { ...res, data: normalizeCategory(res.data) };
   },
@@ -372,17 +542,17 @@ export const categoriesService = {
     id: string,
     payload: UpdateCategoryRequest,
   ): Promise<ApiResponse<Category>> {
-    // Backend uses PUT for update.
+    const body = toUpdatePayload(payload);
     const raw = await apiClient.put<unknown>(
-      `${BASE}/${id}`,
-      toUpdatePayload(payload),
+      `${BASE}/${encodeURIComponent(id)}`,
+      body,
     );
     const res = toApiResponse<unknown>(raw, "Category updated successfully");
     return { ...res, data: normalizeCategory(res.data) };
   },
 
   async deleteCategory(id: string): Promise<ApiResponse<null>> {
-    const raw = await apiClient.delete<unknown>(`${BASE}/${id}`);
+    const raw = await apiClient.delete<unknown>(`${BASE}/${encodeURIComponent(id)}`);
     const res = toApiResponse<null>(raw, "Category deleted successfully");
     return { ...res, data: null };
   },

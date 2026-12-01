@@ -47,6 +47,7 @@ import {
   Plus,
   ChevronLeft,
   ChevronRight,
+  Loader2,
 } from "lucide-react";
 import { liveClassService } from "@/services/liveClassService";
 
@@ -218,9 +219,16 @@ const AdminMeetings = () => {
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState<Meeting | null>(null);
   const [reviewing, setReviewing] = useState<Meeting | null>(null);
+  const [actionType, setActionType] = useState<"approved" | "rescheduled" | "rejected" | null>(null);
+  const [approveOpen, setApproveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  useEffect(() => {
+    setActionType(null);
+  }, [reviewing?.id]);
 
   // Today's Date calculation
   const todayDateStr = useMemo(() => {
@@ -397,110 +405,56 @@ const AdminMeetings = () => {
     }
   };
 
-  const handleApprove = async (m: Meeting) => {
+  const toTimeInputValue = (timeStr?: string): string => {
+    if (!timeStr) return "10:00";
+    const clean = timeStr.trim();
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(clean)) {
+      return clean;
+    }
+    const match = clean.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+    if (match) {
+      let hours = parseInt(match[1], 10);
+      const minutes = match[2];
+      const modifier = (match[3] || "").toUpperCase();
+      if (modifier === "PM" && hours < 12) hours += 12;
+      if (modifier === "AM" && hours === 12) hours = 0;
+      return `${String(hours).padStart(2, "0")}:${minutes}`;
+    }
+    return "10:00";
+  };
+
+  const toDateInputValue = (dateStr?: string): string => {
+    if (!dateStr) return new Date().toISOString().split("T")[0];
+    const clean = dateStr.includes("T") ? dateStr.split("T")[0] : dateStr.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+      return clean;
+    }
+    return new Date().toISOString().split("T")[0];
+  };
+
+  const openApprove = (m: Meeting) => {
+    setActive(m);
+    setApproveOpen(true);
+  };
+
+  const handleApprove = async (m?: Meeting | null) => {
+    const target = m || active || reviewing;
+    if (!target) return;
+    setActionLoading(true);
     try {
-      await liveClassService.approveLiveClass(m.id).catch(async () => {
+      await liveClassService.approveLiveClass(target.id).catch(async () => {
         await meetingService.approveMeeting({
-          meetingId: m.id,
+          meetingId: target.id,
           adminId: CURRENT_ADMIN_ID,
         });
       });
-      toast({ title: "Approved", description: `${m.title} is now approved.` });
-      setItems((prev) =>
-        prev.map((item) => (item.id === m.id ? { ...item, status: "approved" } : item))
-      );
-      setApiStats((prev) =>
-        prev
-          ? {
-              ...prev,
-              pending: Math.max(0, prev.pending - 1),
-              approved: prev.approved + 1,
-            }
-          : null
-      );
-      if (reviewing?.id === m.id) {
-        setReviewing((prev) => (prev ? { ...prev, status: "approved" } : null));
-      }
-      void load();
-    } catch {
-      toast({ title: "Failed to approve", variant: "destructive" });
-    }
-  };
-
-  const openReject = (m: Meeting) => {
-    setActive(m);
-    rejectForm.reset({ reason: "" });
-    setRejectOpen(true);
-  };
-
-  const openReschedule = (m: Meeting) => {
-    setActive(m);
-    rescheduleForm.reset({
-      date: m.date,
-      startTime: m.startTime,
-      duration: m.duration,
-    });
-    setRescheduleOpen(true);
-  };
-
-  const submitReject = rejectForm.handleSubmit(async ({ reason }) => {
-    if (!active) return;
-    try {
-      await liveClassService.rejectLiveClass(active.id, reason).catch(async () => {
-        await meetingService.rejectMeeting({
-          meetingId: active.id,
-          adminId: CURRENT_ADMIN_ID,
-          reason,
-        });
-      });
-      toast({ title: "Rejected", description: active.title });
-      setRejectOpen(false);
+      toast({ title: "Approved", description: `${target.title} is now approved.` });
+      setActionType("approved");
+      setApproveOpen(false);
       setItems((prev) =>
         prev.map((item) =>
-          item.id === active.id ? { ...item, status: "rejected", rejectionReason: reason } : item
-        )
-      );
-      setApiStats((prev) =>
-        prev
-          ? {
-              ...prev,
-              pending: Math.max(0, prev.pending - 1),
-              rejected: prev.rejected + 1,
-            }
-          : null
-      );
-      if (reviewing?.id === active.id) {
-        setReviewing((prev) => (prev ? { ...prev, status: "rejected", rejectionReason: reason } : null));
-      }
-      void load();
-    } catch {
-      toast({ title: "Failed to reject", variant: "destructive" });
-    }
-  });
-
-  const submitReschedule = rescheduleForm.handleSubmit(async (v) => {
-    if (!active) return;
-    try {
-      const scheduledAt = `${v.date}T${v.startTime.length === 5 ? v.startTime + ":00" : v.startTime}`;
-      await liveClassService.rescheduleApproveLiveClass(active.id, scheduledAt).catch(async () => {
-        await meetingService.rescheduleMeeting({
-          meetingId: active.id,
-          adminId: CURRENT_ADMIN_ID,
-          date: v.date,
-          startTime: v.startTime,
-          duration: v.duration,
-          adminNote: v.adminNote,
-        });
-      });
-      toast({
-        title: "Rescheduled & Approved",
-        description: `${active.title} rescheduled to ${v.date} ${v.startTime}`,
-      });
-      setRescheduleOpen(false);
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === active.id
-            ? { ...item, status: "approved", date: v.date, startTime: v.startTime, duration: v.duration }
+          item.id === target.id
+            ? { ...item, status: "approved", rawStatus: "APPROVED", isRescheduled: false }
             : item
         )
       );
@@ -513,16 +467,152 @@ const AdminMeetings = () => {
             }
           : null
       );
-      if (reviewing?.id === active.id) {
+      if (reviewing?.id === target.id) {
         setReviewing((prev) =>
           prev
-            ? { ...prev, status: "approved", date: v.date, startTime: v.startTime, duration: v.duration }
+            ? { ...prev, status: "approved", rawStatus: "APPROVED", isRescheduled: false }
+            : null
+        );
+      }
+      void load();
+    } catch {
+      toast({ title: "Failed to approve", variant: "destructive" });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openReject = (m: Meeting) => {
+    setActive(m);
+    rejectForm.reset({ reason: "" });
+    void rejectForm.trigger();
+    setRejectOpen(true);
+  };
+
+  const openReschedule = (m: Meeting) => {
+    setActive(m);
+    rescheduleForm.reset({
+      date: toDateInputValue(m.date),
+      startTime: toTimeInputValue(m.startTime),
+      duration: m.duration || 60,
+      adminNote: "",
+    });
+    void rescheduleForm.trigger();
+    setRescheduleOpen(true);
+  };
+
+  const submitReject = rejectForm.handleSubmit(async ({ reason }) => {
+    const target = active || reviewing;
+    if (!target) return;
+    setActionLoading(true);
+    try {
+      await liveClassService.rejectLiveClass(target.id, reason).catch(async () => {
+        await meetingService.rejectMeeting({
+          meetingId: target.id,
+          adminId: CURRENT_ADMIN_ID,
+          reason,
+        });
+      });
+      toast({ title: "Rejected", description: target.title });
+      setActionType("rejected");
+      setRejectOpen(false);
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === target.id
+            ? { ...item, status: "rejected", rawStatus: "REJECTED", rejectionReason: reason }
+            : item
+        )
+      );
+      setApiStats((prev) =>
+        prev
+          ? {
+              ...prev,
+              pending: Math.max(0, prev.pending - 1),
+              rejected: prev.rejected + 1,
+            }
+          : null
+      );
+      if (reviewing?.id === target.id) {
+        setReviewing((prev) =>
+          prev
+            ? { ...prev, status: "rejected", rawStatus: "REJECTED", rejectionReason: reason }
+            : null
+        );
+      }
+      void load();
+    } catch {
+      toast({ title: "Failed to reject", variant: "destructive" });
+    } finally {
+      setActionLoading(false);
+    }
+  });
+
+  const submitReschedule = rescheduleForm.handleSubmit(async (v) => {
+    const target = active || reviewing;
+    if (!target) return;
+    setActionLoading(true);
+    try {
+      const scheduledAt = `${v.date}T${v.startTime.length === 5 ? v.startTime + ":00" : v.startTime}`;
+      await liveClassService.rescheduleApproveLiveClass(target.id, scheduledAt).catch(async () => {
+        await meetingService.rescheduleMeeting({
+          meetingId: target.id,
+          adminId: CURRENT_ADMIN_ID,
+          date: v.date,
+          startTime: v.startTime,
+          duration: v.duration,
+          adminNote: v.adminNote,
+        });
+      });
+      toast({
+        title: "Rescheduled & Approved",
+        description: `${target.title} rescheduled to ${v.date} ${v.startTime}`,
+      });
+      setActionType("rescheduled");
+      setRescheduleOpen(false);
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === target.id
+            ? {
+                ...item,
+                status: "approved",
+                rawStatus: "APPROVED",
+                date: v.date,
+                startTime: v.startTime,
+                duration: v.duration,
+                isRescheduled: true,
+              }
+            : item
+        )
+      );
+      setApiStats((prev) =>
+        prev
+          ? {
+              ...prev,
+              pending: Math.max(0, prev.pending - 1),
+              approved: prev.approved + 1,
+            }
+          : null
+      );
+      if (reviewing?.id === target.id) {
+        setReviewing((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "approved",
+                rawStatus: "APPROVED",
+                date: v.date,
+                startTime: v.startTime,
+                duration: v.duration,
+                isRescheduled: true,
+              }
             : null
         );
       }
       void load();
     } catch {
       toast({ title: "Failed to reschedule", variant: "destructive" });
+    } finally {
+      setActionLoading(false);
     }
   });
 
@@ -694,6 +784,234 @@ const AdminMeetings = () => {
     });
   };
 
+  const reviewStatus = useMemo(() => {
+    if (!reviewing) return "pending";
+    if (actionType === "approved" || actionType === "rescheduled") return "approved";
+    if (actionType === "rejected") return "rejected";
+    const s = String(reviewing.status || "").trim().toLowerCase();
+    if (s === "approved" || s === "scheduled") return "approved";
+    if (s === "rejected") return "rejected";
+    if (s === "pending" || s === "pending_approval") return "pending";
+    return s;
+  }, [reviewing, actionType]);
+
+  const isApproved = reviewStatus === "approved" || actionType === "approved" || actionType === "rescheduled";
+  const isRescheduled = actionType === "rescheduled" || Boolean((reviewing as any)?.isRescheduled);
+  const isDirectApproved = isApproved && !isRescheduled;
+  const isRejected = reviewStatus === "rejected" || actionType === "rejected";
+  const isPending = !isApproved && !isRejected;
+
+  const renderSharedDialogs = () => {
+    const currentTarget = active || reviewing;
+    return (
+      <>
+        {/* Approve Confirmation Dialog */}
+        <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-green-700">
+                <CheckCircle className="h-5 w-5 text-green-600" />
+                Approve Live Class
+              </DialogTitle>
+              <DialogDescription className="text-sm text-gray-600 pt-1">
+                Are you sure you want to approve this meeting request? A live class will be scheduled and notifications will be sent to the instructor and students.
+              </DialogDescription>
+            </DialogHeader>
+
+            {currentTarget && (
+              <div className="bg-gray-50 border border-gray-100 rounded-lg p-3 text-xs space-y-1.5 my-2">
+                <p className="font-semibold text-gray-900 line-clamp-1">
+                  {currentTarget.title}
+                </p>
+                <p className="text-gray-600">
+                  <span className="font-medium text-gray-700">Instructor:</span> {currentTarget.instructorName}
+                </p>
+                <p className="text-gray-600">
+                  <span className="font-medium text-gray-700">Scheduled:</span> {currentTarget.date} @ {currentTarget.startTime}
+                </p>
+              </div>
+            )}
+
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={actionLoading}
+                onClick={() => setApproveOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                className="bg-[#16A34A] hover:bg-green-700 text-white font-medium"
+                disabled={actionLoading}
+                onClick={() => handleApprove()}
+              >
+                {actionLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Approving...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="h-4 w-4 mr-2" />
+                    Confirm &amp; Approve
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Reject Dialog */}
+        <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-red-700">
+                <XCircle className="h-5 w-5 text-red-600" />
+                Reject Live Class
+              </DialogTitle>
+              <DialogDescription className="text-sm text-gray-600">
+                Provide a clear reason for rejection. The instructor will see this message.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={submitReject} className="space-y-3">
+              <div>
+                <Textarea
+                  rows={4}
+                  placeholder="Reason for rejection (min 20 characters)..."
+                  {...rejectForm.register("reason")}
+                  className="resize-none"
+                />
+                <div className="flex justify-between items-center text-xs mt-1.5">
+                  {rejectForm.formState.errors.reason ? (
+                    <p className="text-red-600">{rejectForm.formState.errors.reason.message}</p>
+                  ) : (
+                    <p className="text-gray-500">Minimum 20 characters required</p>
+                  )}
+                  <span
+                    className={`font-mono ${
+                      (rejectForm.watch("reason")?.length || 0) < 20
+                        ? "text-amber-600"
+                        : "text-green-600"
+                    }`}
+                  >
+                    {rejectForm.watch("reason")?.length || 0}/500
+                  </span>
+                </div>
+              </div>
+              <DialogFooter className="gap-2 sm:gap-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={actionLoading}
+                  onClick={() => setRejectOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  className="bg-red-600 hover:bg-red-700 text-white font-medium"
+                  disabled={actionLoading || !rejectForm.formState.isValid}
+                >
+                  {actionLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Rejecting...
+                    </>
+                  ) : (
+                    "Reject"
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Reschedule Dialog */}
+        <Dialog open={rescheduleOpen} onOpenChange={setRescheduleOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-blue-700">
+                <CalendarClock className="h-5 w-5 text-blue-600" />
+                Reschedule &amp; Approve
+              </DialogTitle>
+              <DialogDescription className="text-sm text-gray-600">
+                Set a new date and time. This will approve the request with the updated schedule.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={submitReschedule} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-gray-700 block mb-1">Date</label>
+                  <Input type="date" {...rescheduleForm.register("date")} />
+                  {rescheduleForm.formState.errors.date && (
+                    <p className="text-xs text-red-600 mt-1">
+                      {rescheduleForm.formState.errors.date.message}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-700 block mb-1">Time</label>
+                  <Input type="time" {...rescheduleForm.register("startTime")} />
+                  {rescheduleForm.formState.errors.startTime && (
+                    <p className="text-xs text-red-600 mt-1">
+                      {rescheduleForm.formState.errors.startTime.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-700 block mb-1">Duration (min)</label>
+                <Input
+                  type="number"
+                  min={15}
+                  max={480}
+                  {...rescheduleForm.register("duration")}
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-700 block mb-1">
+                  Note (optional)
+                </label>
+                <Textarea
+                  rows={3}
+                  placeholder="Optional note for the instructor..."
+                  {...rescheduleForm.register("adminNote")}
+                  className="resize-none"
+                />
+              </div>
+              <DialogFooter className="gap-2 sm:gap-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={actionLoading}
+                  onClick={() => setRescheduleOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-medium"
+                  disabled={actionLoading || !rescheduleForm.formState.isValid}
+                >
+                  {actionLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    "Save &amp; Approve"
+                  )}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  };
+
   // ================= Screenshot 2: Review Meeting Request Detail View =================
   if (reviewing) {
     return (
@@ -722,7 +1040,7 @@ const AdminMeetings = () => {
               </p>
             </div>
             {(() => {
-              const badge = getStatusBadgeConfig(reviewing.status);
+              const badge = getStatusBadgeConfig(reviewStatus);
               return (
                 <span
                   className={`px-3.5 py-1 rounded-full text-xs font-semibold capitalize shadow-sm border ${badge.className}`}
@@ -842,7 +1160,7 @@ const AdminMeetings = () => {
                   <div className="flex justify-between items-center pt-1">
                     <span className="text-gray-500">Current Status</span>
                     {(() => {
-                      const badge = getStatusBadgeConfig(reviewing.status);
+                      const badge = getStatusBadgeConfig(reviewStatus);
                       return (
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize border ${badge.className}`}
@@ -857,29 +1175,102 @@ const AdminMeetings = () => {
 
               {/* Card 2: Actions */}
               <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-3">
-                <Button
-                  className="w-full bg-[#16A34A] hover:bg-green-700 text-white font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm shadow-sm transition-colors"
-                  disabled={reviewing.status !== "pending" && reviewing.status !== "pending_approval"}
-                  onClick={() => handleApprove(reviewing)}
-                >
-                  <CheckCircle className="h-4 w-4" /> Approve
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full border-blue-400 text-blue-600 hover:bg-blue-50 font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm transition-colors"
-                  disabled={reviewing.status !== "pending" && reviewing.status !== "pending_approval"}
-                  onClick={() => openReschedule(reviewing)}
-                >
-                  <CalendarClock className="h-4 w-4" /> Reschedule &amp; Approve
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full border-red-300 text-red-600 hover:bg-red-50 font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm transition-colors"
-                  disabled={reviewing.status !== "pending" && reviewing.status !== "pending_approval"}
-                  onClick={() => openReject(reviewing)}
-                >
-                  <XCircle className="h-4 w-4" /> Reject
-                </Button>
+                {/* 1. Approve Button */}
+                {isDirectApproved ? (
+                  <Button
+                    disabled
+                    className="w-full bg-[#16A34A] text-white font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm shadow-sm opacity-90 cursor-default"
+                  >
+                    <CheckCircle className="h-4 w-4" /> Approved
+                  </Button>
+                ) : (
+                  <Button
+                    className={`w-full font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm transition-all ${
+                      isPending && !actionLoading
+                        ? "bg-[#16A34A] hover:bg-green-700 text-white shadow-sm cursor-pointer"
+                        : "border border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed opacity-50"
+                    }`}
+                    disabled={!isPending || actionLoading}
+                    onClick={() => openApprove(reviewing)}
+                  >
+                    {actionLoading && (active?.id === reviewing.id || !active) ? (
+                      <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                    ) : (
+                      <CheckCircle className="h-4 w-4" />
+                    )}
+                    Approve
+                  </Button>
+                )}
+
+                {/* 2. Reschedule & Approve Button */}
+                {isRescheduled ? (
+                  <Button
+                    disabled
+                    variant="outline"
+                    className="w-full border-blue-300 bg-blue-50 text-blue-700 font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm cursor-default opacity-90"
+                  >
+                    <CalendarClock className="h-4 w-4" /> Rescheduled &amp; Approved
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className={`w-full font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm transition-all ${
+                      isPending && !actionLoading
+                        ? "border-blue-400 text-blue-600 hover:bg-blue-50 cursor-pointer"
+                        : "border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed opacity-50"
+                    }`}
+                    disabled={!isPending || actionLoading}
+                    onClick={() => openReschedule(reviewing)}
+                  >
+                    <CalendarClock className="h-4 w-4" /> Reschedule &amp; Approve
+                  </Button>
+                )}
+
+                {/* 3. Reject Button */}
+                {isRejected ? (
+                  <Button
+                    disabled
+                    variant="outline"
+                    className="w-full border-red-300 bg-red-50 text-red-700 font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm cursor-default opacity-90"
+                  >
+                    <XCircle className="h-4 w-4" /> Rejected
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className={`w-full font-medium py-2.5 flex items-center justify-center gap-2 rounded-lg text-sm transition-all ${
+                      isPending && !actionLoading
+                        ? "border-red-300 text-red-600 hover:bg-red-50 cursor-pointer"
+                        : "border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed opacity-50"
+                    }`}
+                    disabled={!isPending || actionLoading}
+                    onClick={() => openReject(reviewing)}
+                  >
+                    <XCircle className="h-4 w-4" /> Reject
+                  </Button>
+                )}
+
+                {/* Status Message Info Callout */}
+                {isDirectApproved && (
+                  <p className="text-[11px] text-center font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md py-1.5 px-2">
+                    ✓ This meeting request has been approved.
+                  </p>
+                )}
+                {isRescheduled && (
+                  <p className="text-[11px] text-center font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md py-1.5 px-2">
+                    ✓ Rescheduled &amp; approved.
+                  </p>
+                )}
+                {isRejected && (
+                  <div className="text-[11px] text-center font-medium text-red-700 bg-red-50 border border-red-200 rounded-md py-1.5 px-2 space-y-1">
+                    <p>✕ This meeting request was rejected.</p>
+                    {reviewing.rejectionReason && (
+                      <p className="text-gray-600 font-normal text-[10px] italic">
+                        &quot;{reviewing.rejectionReason}&quot;
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Card 3: Process Info Box */}
@@ -896,6 +1287,9 @@ const AdminMeetings = () => {
               </div>
             </div>
           </div>
+
+          {/* Dialogs mounted in Review View */}
+          {renderSharedDialogs()}
         </motion.div>
       </AdminLayout>
     );
@@ -1382,75 +1776,8 @@ const AdminMeetings = () => {
           }}
         />
 
-        {/* Reject Dialog */}
-        <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Reject Live Class</DialogTitle>
-              <DialogDescription>
-                Provide a clear reason. The instructor will see this message.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={submitReject} className="space-y-3">
-              <Textarea
-                rows={5}
-                placeholder="Reason for rejection (min 20 characters)"
-                {...rejectForm.register("reason")}
-              />
-              {rejectForm.formState.errors.reason && (
-                <p className="text-xs text-red-600">{rejectForm.formState.errors.reason.message}</p>
-              )}
-              <DialogFooter>
-                <Button type="button" variant="ghost" onClick={() => setRejectOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" className="bg-red-600 hover:bg-red-700" disabled={!rejectForm.formState.isValid}>
-                  Reject
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        {/* Reschedule Dialog */}
-        <Dialog open={rescheduleOpen} onOpenChange={setRescheduleOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Reschedule &amp; Approve</DialogTitle>
-              <DialogDescription>
-                Set a new date/time. This will approve the request.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={submitReschedule} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-gray-500">Date</label>
-                  <Input type="date" {...rescheduleForm.register("date")} />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-gray-500">Time</label>
-                  <Input type="time" {...rescheduleForm.register("startTime")} />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-gray-500">Duration (min)</label>
-                <Input type="number" min={15} max={480} {...rescheduleForm.register("duration")} />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-gray-500">Note (optional)</label>
-                <Textarea rows={3} {...rescheduleForm.register("adminNote")} />
-              </div>
-              <DialogFooter>
-                <Button type="button" variant="ghost" onClick={() => setRescheduleOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" className="bg-blue-600 hover:bg-blue-700" disabled={!rescheduleForm.formState.isValid}>
-                  Save &amp; Approve
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        {/* Shared Action Dialogs (Approve, Reject, Reschedule) */}
+        {renderSharedDialogs()}
       </motion.div>
     </AdminLayout>
   );

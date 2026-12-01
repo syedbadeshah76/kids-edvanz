@@ -16,6 +16,7 @@ import {
   Save,
   X,
   Megaphone,
+  Trophy,
 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import LessonVideoPlayer from "@/components/video/LessonVideoPlayer";
 import { KidzQuizDialog } from "@/components/kidz/KidzQuizDialog";
 
@@ -32,6 +34,7 @@ import { announcementService, mapAnnouncement } from "@/services/announcements.s
 import { AnnouncementHtml } from "@/components/announcements/AnnouncementHtml";
 import { deriveTitle } from "@/lib/announcement.utils";
 import type { Announcement } from "@/types/announcement.types";
+import type { CourseLeaderboardEntry } from "@/types/kidz/api.types";
 import { notesService } from "@/services/notes.service";
 import { useAppState } from "@/lib/kidz/kidz-app-state";
 import { useAuth } from "@/contexts/AuthContext";
@@ -39,6 +42,80 @@ import { cn } from "@/lib/utils";
 
 import heroBooksImg from "@/assets/kidz/hero-books-stack.jpg";
 import "./kidz.css";
+
+const GoldMedal = () => (
+  <svg width="26" height="32" viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0 drop-shadow-xs">
+    <path d="M7 0L14 12L21 0H16L14 4L12 0H7Z" fill="#EF4444" />
+    <path d="M10 0L14 8L18 0H10Z" fill="#DC2626" />
+    <circle cx="14" cy="20" r="11" fill="url(#goldGrad)" stroke="#F59E0B" strokeWidth="1.5" />
+    <circle cx="14" cy="20" r="8.5" stroke="#FEF08A" strokeWidth="1" strokeDasharray="1.5 1.5" fill="none" opacity="0.8" />
+    <text x="14" y="24" textAnchor="middle" fill="#92400E" fontSize="12" fontWeight="900" fontFamily="system-ui, sans-serif">1</text>
+    <defs>
+      <linearGradient id="goldGrad" x1="14" y1="9" x2="14" y2="31" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FDE047" />
+        <stop offset="1" stopColor="#EAB308" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+const SilverMedal = () => (
+  <svg width="26" height="32" viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0 drop-shadow-xs">
+    <path d="M7 0L14 12L21 0H16L14 4L12 0H7Z" fill="#3B82F6" />
+    <path d="M10 0L14 8L18 0H10Z" fill="#2563EB" />
+    <circle cx="14" cy="20" r="11" fill="url(#silverGrad)" stroke="#94A3B8" strokeWidth="1.5" />
+    <circle cx="14" cy="20" r="8.5" stroke="#F1F5F9" strokeWidth="1" strokeDasharray="1.5 1.5" fill="none" opacity="0.8" />
+    <text x="14" y="24" textAnchor="middle" fill="#334155" fontSize="12" fontWeight="900" fontFamily="system-ui, sans-serif">2</text>
+    <defs>
+      <linearGradient id="silverGrad" x1="14" y1="9" x2="14" y2="31" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#F8FAFC" />
+        <stop offset="1" stopColor="#CBD5E1" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+const BronzeMedal = () => (
+  <svg width="26" height="32" viewBox="0 0 28 34" fill="none" xmlns="http://www.w3.org/2000/svg" className="shrink-0 drop-shadow-xs">
+    <path d="M7 0L14 12L21 0H16L14 4L12 0H7Z" fill="#F97316" />
+    <path d="M10 0L14 8L18 0H10Z" fill="#EA580C" />
+    <circle cx="14" cy="20" r="11" fill="url(#bronzeGrad)" stroke="#C2410C" strokeWidth="1.5" />
+    <circle cx="14" cy="20" r="8.5" stroke="#FFEDD5" strokeWidth="1" strokeDasharray="1.5 1.5" fill="none" opacity="0.8" />
+    <text x="14" y="24" textAnchor="middle" fill="#7C2D12" fontSize="12" fontWeight="900" fontFamily="system-ui, sans-serif">3</text>
+    <defs>
+      <linearGradient id="bronzeGrad" x1="14" y1="9" x2="14" y2="31" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#FED7AA" />
+        <stop offset="1" stopColor="#FB923C" />
+      </linearGradient>
+    </defs>
+  </svg>
+);
+
+const KIDZ_AVATAR_ICONS = ["🐼", "🦄", "🐦", "🦉", "🦊", "🦁", "🐨", "🐰", "🐥", "🐬"];
+const KIDZ_AVATAR_BGS = [
+  "bg-amber-100 text-amber-800",
+  "bg-rose-100 text-rose-800",
+  "bg-blue-100 text-blue-800",
+  "bg-emerald-100 text-emerald-800",
+  "bg-purple-100 text-purple-800",
+  "bg-teal-100 text-teal-800",
+  "bg-indigo-100 text-indigo-800",
+  "bg-orange-100 text-orange-800",
+];
+
+const getKidzAvatarIcon = (index: number, name: string): string => {
+  if (!name) return KIDZ_AVATAR_ICONS[index % KIDZ_AVATAR_ICONS.length];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash << 5) - hash + name.charCodeAt(i);
+    hash |= 0;
+  }
+  return KIDZ_AVATAR_ICONS[Math.abs(hash) % KIDZ_AVATAR_ICONS.length];
+};
+
+const getKidzAvatarBg = (index: number): string => {
+  return KIDZ_AVATAR_BGS[index % KIDZ_AVATAR_BGS.length];
+};
 
 interface KidzLesson {
   id: string;
@@ -132,6 +209,41 @@ export function KidzCoursePlayer() {
   const [quizOpen, setQuizOpen] = useState(false);
   const [activeQuizTitle, setActiveQuizTitle] = useState("");
   const [activeQuizId, setActiveQuizId] = useState<string | undefined>(undefined);
+
+  // Leaderboard State
+  const [leaderboardList, setLeaderboardList] = useState<CourseLeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardLoaded, setLeaderboardLoaded] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+
+  const fetchCourseLeaderboard = useCallback(async (cId?: string) => {
+    const targetCourseId = cId || courseId;
+    if (!targetCourseId) return;
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    try {
+      const res = await kidzCoursesService.getCourseLeaderboard(targetCourseId);
+      setLeaderboardList(res.leaderboard || []);
+      setLeaderboardLoaded(true);
+    } catch (err: any) {
+      console.warn("Error fetching course leaderboard:", err);
+      setLeaderboardError(err?.message || "Failed to load leaderboard");
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, [courseId]);
+
+  useEffect(() => {
+    if (activeTab === "leaderboard" && !leaderboardLoaded && !leaderboardLoading && courseId) {
+      fetchCourseLeaderboard(courseId);
+    }
+  }, [activeTab, leaderboardLoaded, leaderboardLoading, courseId, fetchCourseLeaderboard]);
+
+  useEffect(() => {
+    setLeaderboardLoaded(false);
+    setLeaderboardList([]);
+    setLeaderboardError(null);
+  }, [courseId]);
 
   // Refresh student notes from /api/student_notes/course/{courseId}
   const refreshNotes = useCallback(async () => {
@@ -1297,6 +1409,12 @@ export function KidzCoursePlayer() {
                 >
                   Announcement {announcements.length > 0 ? `(${announcements.length})` : ""}
                 </TabsTrigger>
+                <TabsTrigger
+                  value="leaderboard"
+                  className="rounded-none border-b-2 border-transparent px-1 py-3 text-sm font-extrabold text-slate-500 data-[state=active]:border-blue-600 data-[state=active]:text-blue-600 data-[state=active]:shadow-none"
+                >
+                  Leaderboard
+                </TabsTrigger>
               </TabsList>
 
               {/* Overview Tab Content */}
@@ -1533,6 +1651,153 @@ export function KidzCoursePlayer() {
                       </div>
                     );
                   })
+                )}
+              </TabsContent>
+
+              {/* Leaderboard Tab Content */}
+              <TabsContent value="leaderboard" className="pt-6 space-y-5">
+                {/* Header matching Figma */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 pt-1">
+                  <div>
+                    <p className="text-[11px] font-black uppercase tracking-wider text-blue-600 sm:text-xs">
+                      THIS WEEK
+                    </p>
+                    <h2 className="text-2xl font-black text-slate-900 sm:text-3xl tracking-tight mt-0.5">
+                      Leaderboard
+                    </h2>
+                    <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1">
+                      Resets every Sunday night. Top 3 keep their crown badge.
+                    </p>
+                  </div>
+
+                  {/* Dropdown badge in top-right */}
+                  <div className="self-start sm:self-center">
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs">
+                      <span className="truncate max-w-[160px] sm:max-w-[200px]">
+                        {course?.title || "All Courses"}
+                      </span>
+                      <ChevronDown className="size-3.5 text-slate-400 shrink-0 stroke-[2.5]" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Content body */}
+                {leaderboardLoading ? (
+                  <div className="space-y-3 pt-2">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <div
+                        key={i}
+                        className="flex items-center justify-between rounded-2xl border border-[#DDD6FE]/40 bg-[#EDE9FE]/40 p-4 animate-pulse"
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="w-7 h-8 bg-slate-200/70 rounded-md" />
+                          <div className="size-10 rounded-full bg-slate-200/70" />
+                          <div className="h-4 w-28 bg-slate-200/70 rounded" />
+                        </div>
+                        <div className="h-4 w-20 bg-slate-200/70 rounded" />
+                      </div>
+                    ))}
+                  </div>
+                ) : leaderboardError ? (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-6 text-center space-y-3">
+                    <p className="text-xs font-semibold text-rose-600">{leaderboardError}</p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => fetchCourseLeaderboard(courseId)}
+                      className="rounded-full text-xs font-bold"
+                    >
+                      Try Again
+                    </Button>
+                  </div>
+                ) : leaderboardList.length === 0 ? (
+                  <div className="rounded-3xl border border-dashed border-slate-200 bg-slate-50/50 p-10 text-center space-y-3">
+                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 shadow-xs">
+                      <Trophy className="h-7 w-7" />
+                    </div>
+                    <h3 className="text-base font-black text-slate-900">
+                      Be the First on the Leaderboard!
+                    </h3>
+                    <p className="text-xs font-medium text-slate-500 max-w-sm mx-auto">
+                      Complete practice tests and quizzes in this course to earn your spot on this week&apos;s leaderboard.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-1">
+                    {leaderboardList.map((item, idx) => {
+                      const isCurrentUser = Boolean(
+                        user &&
+                          (user.id === item.studentId ||
+                            (user as any).studentId === item.studentId ||
+                            (user as any).userId === item.studentId ||
+                            (user.name &&
+                              item.fullName &&
+                              user.name.trim().toLowerCase() === item.fullName.trim().toLowerCase()))
+                      );
+
+                      const scoreText =
+                        item.totalMarks > 0
+                          ? `${item.obtainedMarks}/${item.totalMarks}`
+                          : `${Math.round(item.percentage)}/100`;
+
+                      return (
+                        <div
+                          key={item.studentId || idx}
+                          className={cn(
+                            "flex items-center justify-between rounded-2xl border px-4 py-3 sm:px-5 sm:py-3.5 transition-all shadow-2xs",
+                            isCurrentUser
+                              ? "border-blue-400 bg-[#EDE9FE] ring-2 ring-blue-500/20"
+                              : "border-[#DDD6FE]/70 bg-[#EDE9FE]/70 hover:bg-[#EDE9FE]"
+                          )}
+                        >
+                          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                            {/* Medals for Top 3; aligned slot for rank > 3 */}
+                            <div className="w-7 shrink-0 flex items-center justify-center">
+                              {item.rank === 1 ? (
+                                <GoldMedal />
+                              ) : item.rank === 2 ? (
+                                <SilverMedal />
+                              ) : item.rank === 3 ? (
+                                <BronzeMedal />
+                              ) : null}
+                            </div>
+
+                            {/* Avatar */}
+                            <Avatar className="size-9 sm:size-10 rounded-full border border-white/80 shrink-0 shadow-2xs">
+                              {item.avatar && (
+                                <AvatarImage src={item.avatar} alt={item.fullName} />
+                              )}
+                              <AvatarFallback
+                                className={cn(
+                                  "text-base font-bold select-none",
+                                  getKidzAvatarBg(idx)
+                                )}
+                              >
+                                {getKidzAvatarIcon(idx, item.fullName)}
+                              </AvatarFallback>
+                            </Avatar>
+
+                            {/* Student Name + You pill */}
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                                {item.fullName}
+                              </span>
+                              {isCurrentUser && (
+                                <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 border border-slate-200 shadow-2xs">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Score on right */}
+                          <div className="shrink-0 text-xs sm:text-sm font-medium text-slate-700 pl-2">
+                            Score <span className="font-extrabold text-slate-900">{scoreText}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </TabsContent>
             </Tabs>

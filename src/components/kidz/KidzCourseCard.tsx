@@ -31,9 +31,12 @@ export function KidzCourseCard({
   const { isInCart } = useCart();
   const { isInWishlist, addToWishlist, removeFromWishlist } = useWishlist();
 
-  const enrolled = isEnrolled(course.id) || typeof course.progress === "number";
-  const inCart = isInCart(course.id) || isInCart((course as any).productId);
-  const favourite = isInWishlist(course.id);
+  const targetProductId = String(
+    (course as any).productId || (course as any).product_id || course.id
+  ).trim();
+  const enrolled = isEnrolled(course.id) || isEnrolled(targetProductId) || typeof course.progress === "number";
+  const inCart = isInCart(course.id) || isInCart(targetProductId);
+  const favourite = isInWishlist(targetProductId) || isInWishlist(course.id);
   const [imgError, setImgError] = useState(false);
   const isLiveCourse = Boolean(course.isLive || course.courseType === "LIVE");
 
@@ -65,26 +68,31 @@ export function KidzCourseCard({
 
   const handleToggleFavourite = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (favourite) {
-      await removeFromWishlist(course.id);
-      toast.message("Removed from favourites");
-    } else {
-      await addToWishlist({
-        id: course.id,
-        courseId: course.id,
-        productId: (course as any).productId,
-        title: course.title,
-        thumbnail: imageSrc || "",
-        instructor: course.instructor?.name || (course as any).teacher || "Instructor",
-        price: course.originalPrice || course.price || 999,
-        discountedPrice: course.discountedPrice || course.price || 499,
-        rating: course.rating || 5,
-        students: (course as any).studentsCount || (course as any).students || 0,
-        level: course.level || "Beginner",
-        category: (course as any).category || (course as any).subject || "General",
-        lessons: course.totalLessons || (course as any).lessons || 12,
-      });
-      toast.success("Saved to favourites ❤️");
+    try {
+      if (favourite) {
+        await removeFromWishlist(targetProductId || course.id);
+        toast.message("Removed from favourites");
+      } else {
+        await addToWishlist({
+          id: targetProductId || course.id,
+          courseId: course.id,
+          productId: targetProductId,
+          title: course.title,
+          thumbnail: imageSrc || "",
+          instructor: course.instructor?.name || (course as any).teacher || "Instructor",
+          price: course.originalPrice || course.price || 999,
+          discountedPrice: course.discountedPrice || course.price || 499,
+          rating: course.rating || 5,
+          students: (course as any).studentsCount || (course as any).students || 0,
+          level: course.level || "Beginner",
+          category: (course as any).category || (course as any).subject || "General",
+          lessons: course.totalLessons || (course as any).lessons || 12,
+        });
+        toast.success("Saved to favourites ❤️");
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || "Could not update wishlist";
+      toast.error(msg);
     }
   };
 

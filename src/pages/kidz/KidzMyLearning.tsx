@@ -79,6 +79,8 @@ export function MyLearningPage() {
     .slice(0, 3)
     .map((c, idx) => ({
       id: c.id,
+      productId: c.productId || (c as any).product_id,
+      product_id: c.productId || (c as any).product_id,
       title: c.title,
       teacher: c.instructorName || "Instructor",
       subject: c.subject || c.category || "General",

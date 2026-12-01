@@ -34,7 +34,9 @@ export function useStudentCourses() {
         ...(subject ? { subject } : {}),
         ...(search ? { search } : {}),
       });
-      const kidsCourses = data.filter((c) => (c.learningSector || "").toUpperCase() === "KIDS");
+      const kidsCourses = data.filter(
+        (c) => (c.learningSector || "").toUpperCase() === "KIDS" && c.isPublished !== false
+      );
       setCatalog(kidsCourses);
       return kidsCourses;
     } catch (err) {

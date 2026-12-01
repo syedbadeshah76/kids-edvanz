@@ -39,9 +39,9 @@ const Wishlist = () => {
     }
   };
 
-  const handleRemove = async (courseId: string) => {
+  const handleRemove = async (idOrCourseId: string) => {
     try {
-      await removeFromWishlist(courseId);
+      await removeFromWishlist(idOrCourseId);
       toast.success("Removed from wishlist");
     } catch {
       toast.error("Could not remove from wishlist");
@@ -193,7 +193,7 @@ const CourseCard = ({ item, onRemove, onAddToCart, inCart }: CourseCardProps) =>
         ) : null}
         <button
           type="button"
-          onClick={() => onRemove(item.courseId)}
+          onClick={() => onRemove(item.productId || item.courseId)}
           aria-label="Remove from wishlist"
           className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-card/90 text-foreground opacity-0 backdrop-blur-sm transition hover:bg-destructive hover:text-destructive-foreground group-hover:opacity-100"
         >
@@ -204,7 +204,7 @@ const CourseCard = ({ item, onRemove, onAddToCart, inCart }: CourseCardProps) =>
       {/* Body */}
       <div className="p-3">
         <Link
-          to={`/courses/${item.courseId}`}
+          to={`/courses/${item.courseId || item.productId}`}
           className="line-clamp-2 text-sm font-semibold text-foreground hover:underline"
         >
           {item.title}

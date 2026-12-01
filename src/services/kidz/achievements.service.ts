@@ -38,7 +38,7 @@ export const achievementsService = {
    *
    * Required headers:
    *   X-Tenant-Id: <tenant UUID>
-   *   X-Student-Id: <student UUID>
+   *   X-User-Id: <user UUID>
    */
   async getStudentAchievements(studentId?: string): Promise<StudentAchievementsResponse> {
     const tenantId = localStorage.getItem("tenantId") || DEFAULT_TENANT_ID;
@@ -48,7 +48,7 @@ export const achievementsService = {
       "X-Tenant-Id": tenantId,
     };
     if (resolvedStudentId) {
-      headers["X-Student-Id"] = resolvedStudentId;
+      headers["X-User-Id"] = resolvedStudentId;
     }
 
     let rawData: any;

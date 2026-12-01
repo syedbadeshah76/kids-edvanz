@@ -101,7 +101,9 @@ const AdminInviteStudents = () => {
   };
 
   const submit = async () => {
-    if (!htmlMessage.replace(/<[^>]*>/g, "").trim()) {
+    const hasText = htmlMessage.replace(/<[^>]*>/g, "").trim().length > 0;
+    const hasImage = /<img[^>]*>/i.test(htmlMessage);
+    if (!hasText && !hasImage) {
       toast({
         title: "Message required",
         description: "Write a welcome message before sending.",

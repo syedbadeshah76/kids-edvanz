@@ -143,6 +143,10 @@ import {
   KidzLearningPath,
   KidzLiveClasses,
   KidzQuizzes,
+  KidzPracticeTestsListPage,
+  KidzPracticeTestDetailsPage,
+  KidzPracticeTestAttemptPage,
+  KidzPracticeTestResultPage,
   KidzAchievements,
   KidzLeaderboard,
   KidzCertificates,
@@ -1098,6 +1102,10 @@ const App = () => (
                           <Route path="learning-path" element={<KidzLearningPath />} />
                           <Route path="live-classes" element={<KidzLiveClasses />} />
                           <Route path="quizzes" element={<KidzQuizzes />} />
+                          <Route path="practice-tests" element={<KidzPracticeTestsListPage />} />
+                          <Route path="practice-tests/:testId" element={<KidzPracticeTestDetailsPage />} />
+                          <Route path="practice-tests/:testId/attempt/:attemptId" element={<KidzPracticeTestAttemptPage />} />
+                          <Route path="practice-tests/:testId/result/:attemptId" element={<KidzPracticeTestResultPage />} />
                           <Route path="achievements" element={<KidzAchievements />} />
                           <Route path="leaderboard" element={<KidzLeaderboard />} />
                           <Route path="certificates" element={<KidzCertificates />} />

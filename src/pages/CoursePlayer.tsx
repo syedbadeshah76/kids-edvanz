@@ -817,6 +817,17 @@ useEffect(() => {
     let cancelled = false;
 
     (async () => {
+      let courseQuizzes: any[] = [];
+      if (courseId) {
+        try {
+          const cqRes: any = await apiClient.get(`/quizzes/course/${courseId}`).catch(() => null);
+          const cqData = unwrap<any>(cqRes);
+          if (Array.isArray(cqData)) courseQuizzes = cqData;
+          else if (Array.isArray(cqData?.content)) courseQuizzes = cqData.content;
+          else if (cqData?.id) courseQuizzes = [cqData];
+        } catch {}
+      }
+
       const entries = await Promise.all(
         curriculum.map(async (section: any) => {
           const moduleId = String(section.id ?? section.moduleId ?? "");
@@ -825,13 +836,18 @@ useEffect(() => {
           try {
             let quiz: Quiz | null = null;
             const embedded = section.quiz;
+            const matchedFromCourse = courseQuizzes.find(
+              (q: any) => String(q.moduleId || "") === moduleId || String(q.id || "") === String(section.quizId || "")
+            );
             const realQuizId = String(
-              embedded?.id ?? embedded?.quizId ?? embedded?.quiz_id ?? section.quizId ?? section.quiz_id ?? ""
+              embedded?.id ?? embedded?.quizId ?? embedded?.quiz_id ?? section.quizId ?? section.quiz_id ?? matchedFromCourse?.id ?? matchedFromCourse?.quizId ?? ""
             );
 
             if (realQuizId && !realQuizId.startsWith("section-") && !realQuizId.startsWith("module-")) {
               if (embedded && typeof embedded === "object" && embedded.title) {
                 quiz = { ...embedded, id: realQuizId };
+              } else if (matchedFromCourse) {
+                quiz = { ...matchedFromCourse, id: realQuizId };
               } else {
                 try {
                   const qRes = await quizService.getQuizById(realQuizId);

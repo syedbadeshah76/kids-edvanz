@@ -68,6 +68,18 @@
     key?: string;
   }
 
+  const isStaffUser = (): boolean => {
+    try {
+      const raw = localStorage.getItem("Edvanz_user");
+      if (!raw) return false;
+      const u = JSON.parse(raw);
+      const r = String(u.role || "").toLowerCase();
+      return r === "admin" || r === "instructor";
+    } catch {
+      return false;
+    }
+  };
+
   export interface CreateCoursePayload {
     learningSector?: "IT" | "KIDS";
     title: string;
@@ -308,7 +320,7 @@
         recordedRows = [];
       }
 
-      if (recordedRows.length === 0 && activeSector !== "KIDS") {
+      if (isStaffUser() && recordedRows.length === 0 && activeSector !== "KIDS") {
         try {
           const appRes = await apiClient.get<any>("/courses/approved", {
             params: { page: pagination?.page ?? 0, size: pagination?.size ?? 100, learningSector: activeSector },
@@ -446,55 +458,57 @@
       /* fallback */
     }
 
-    // 2. Search in GET /courses/approved?page=0&size=100 (Full details with modules & instructorId)
-    try {
-      const appRes = await apiClient.get<any>("/courses/approved", {
-        params: { page: 0, size: 100 },
-      });
-      const unwrapApp = unwrap<any>(appRes) ?? appRes;
-      const appList: any[] = Array.isArray(unwrapApp)
-        ? unwrapApp
-        : Array.isArray(unwrapApp?.content)
-        ? unwrapApp.content
-        : Array.isArray(unwrapApp?.data)
-        ? unwrapApp.data
-        : [];
+    // 2. Search in GET /courses/approved (Only for Admin / Instructor; students/kids get 403 Forbidden)
+    if (isStaffUser()) {
+      try {
+        const appRes = await apiClient.get<any>("/courses/approved", {
+          params: { page: 0, size: 100 },
+        });
+        const unwrapApp = unwrap<any>(appRes) ?? appRes;
+        const appList: any[] = Array.isArray(unwrapApp)
+          ? unwrapApp
+          : Array.isArray(unwrapApp?.content)
+          ? unwrapApp.content
+          : Array.isArray(unwrapApp?.data)
+          ? unwrapApp.data
+          : [];
 
-      const matchApproved = appList.find(
-        (item: any) =>
-          String(item.id) === targetId ||
-          String(item.slug) === targetId ||
-          String(item.productId || item.product_id) === targetId
-      );
+        const matchApproved = appList.find(
+          (item: any) =>
+            String(item.id) === targetId ||
+            String(item.slug) === targetId ||
+            String(item.productId || item.product_id) === targetId
+        );
 
-      if (matchApproved) {
-        if (matchApproved.schedule || matchApproved.isLive || String(matchApproved.courseType || "").toUpperCase().includes("LIVE")) {
+        if (matchApproved) {
+          if (matchApproved.schedule || matchApproved.isLive || String(matchApproved.courseType || "").toUpperCase().includes("LIVE")) {
+            return {
+              success: true,
+              data: this.normalizeLiveCourse(matchApproved, matchApproved.id || targetId),
+            };
+          }
+
+          const enriched = { ...matchApproved };
+          const mediaExt = instructorsService.extractInstructorFromMediaUrl(
+            enriched.thumbnailUrl ?? enriched.thumbnail ?? enriched.coverImage
+          );
+          if (!enriched.instructorId && mediaExt?.id) {
+            enriched.instructorId = mediaExt.id;
+          }
+          if (!enriched.instructorName || enriched.instructorName.toLowerCase() === "instructor") {
+            if (mediaExt?.name) {
+              enriched.instructorName = mediaExt.name;
+            }
+          }
+
           return {
             success: true,
-            data: this.normalizeLiveCourse(matchApproved, matchApproved.id || targetId),
+            data: enriched,
           };
         }
-
-        const enriched = { ...matchApproved };
-        const mediaExt = instructorsService.extractInstructorFromMediaUrl(
-          enriched.thumbnailUrl ?? enriched.thumbnail ?? enriched.coverImage
-        );
-        if (!enriched.instructorId && mediaExt?.id) {
-          enriched.instructorId = mediaExt.id;
-        }
-        if (!enriched.instructorName || enriched.instructorName.toLowerCase() === "instructor") {
-          if (mediaExt?.name) {
-            enriched.instructorName = mediaExt.name;
-          }
-        }
-
-        return {
-          success: true,
-          data: enriched,
-        };
+      } catch {
+        /* fallback */
       }
-    } catch {
-      /* fallback */
     }
 
     // 3. Search in GET /public/courses list (Public 200 OK)
@@ -969,6 +983,20 @@
       }
 
       return { id: courseId, courseId, title: "Course Details" };
+    },
+
+    /**
+     * GET /student/{courseId}/leaderboard
+     * Fetch leaderboard for students enrolled in the specific course
+     */
+    async getCourseLeaderboard(courseId: string): Promise<any> {
+      try {
+        const res = await apiClient.get<any>(`/student/${encodeURIComponent(courseId)}/leaderboard`);
+        return unwrap<any>(res);
+      } catch (err) {
+        console.warn("Failed to fetch course leaderboard:", err);
+        return { courseId, leaderboard: [] };
+      }
     },
 
     async getCourseProgress(courseId: string): Promise<CourseProgress> {

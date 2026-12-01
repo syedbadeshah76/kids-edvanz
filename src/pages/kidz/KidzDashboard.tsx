@@ -232,10 +232,12 @@ export function DashboardPage() {
 
   // Map real popular catalog courses (strictly KIDS sector)
   const displayedCatalog: Course[] = catalog
-    .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS")
+    .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS" && c.isPublished !== false)
     .slice(0, 6)
     .map((c, idx) => ({
       id: c.id,
+      productId: c.productId || (c as any).product_id,
+      product_id: c.productId || (c as any).product_id,
       title: c.title,
       teacher: c.instructorName || "Instructor",
       subject: c.subject || c.category || "General",

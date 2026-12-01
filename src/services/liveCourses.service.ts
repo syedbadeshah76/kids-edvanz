@@ -278,9 +278,35 @@ export const liveCoursesService = {
     return unwrap<any>(res);
   },
 
+  /** GET /admin/live-courses - Get Admin Live Courses with pagination and optional filters */
+  async getAdminLiveCourses(params: {
+    status?: string;
+    page?: number;
+    size?: number;
+    learningSector?: string;
+    search?: string;
+  } = {}): Promise<any> {
+    const queryParams: Record<string, any> = {
+      page: params.page ?? 0,
+      size: params.size ?? 50,
+    };
+    if (params.status && params.status !== "ALL") {
+      queryParams.status = params.status;
+    }
+    if (params.learningSector && params.learningSector !== "ALL") {
+      queryParams.learningSector = params.learningSector;
+    }
+    if (params.search && params.search.trim()) {
+      queryParams.search = params.search.trim();
+    }
+    const res = await apiClient.get<any>("/admin/live-courses", { params: queryParams });
+    return unwrap<any>(res);
+  },
+
   /** GET /admin/live-courses - Get Admin Submitted Live Courses list */
   async getAdminSubmittedList(params: Record<string, any> = { status: "SUBMITTED", page: 0, size: 20 }): Promise<any> {
     const res = await apiClient.get<any>("/admin/live-courses", { params });
+    console.log("🔥 ADMIN LIVE COURSES LIST RESPONSE:", res);
     return unwrap<any>(res);
   },
 

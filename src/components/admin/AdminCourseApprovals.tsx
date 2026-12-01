@@ -382,7 +382,7 @@ export const AdminCourseApprovals = ({
           setCourses([...liveItems, ...recordedList]);
         } else if (filter === "approved") {
           const [liveItems, rawRes] = await Promise.all([
-            fetchLiveCourses("APPROVED"),
+            fetchLiveCourses("PUBLISHED"),
             coursesService.getApprovedCourses().catch(() => null),
           ]);
           const list = extractArray(rawRes).map((c: any) => normalizeCourseRecord(c, "APPROVED"));

@@ -282,7 +282,7 @@ const Cart = ({ embedded = false }: { embedded?: boolean } = {}) => {
 
   const ezDiscountAmount = wallet.quote?.valid ? wallet.quote.discountAmount : 0;
   const taxableSubtotal = Math.max(0, subtotal - discount - ezDiscountAmount);
-  const currentTax = Math.round(taxableSubtotal * 0.18 * 100) / 100;
+  const currentTax = taxAmount > 0 && ezDiscountAmount === 0 ? taxAmount : Math.round(taxableSubtotal * 0.18 * 100) / 100;
   const finalTotal = Math.max(0, taxableSubtotal + currentTax);
   const courseTitleForCrumb = items[0]?.title ?? "Course";
 
@@ -494,28 +494,33 @@ const Cart = ({ embedded = false }: { embedded?: boolean } = {}) => {
                 <div className="space-y-3.5 text-sm font-semibold">
                   <div className="flex justify-between items-center text-slate-600">
                     <span>Subtotal ({items.length} {items.length === 1 ? "Course" : "Courses"})</span>
-                    <span className="text-slate-900 font-bold">₹ {subtotal}</span>
+                    <span className="text-slate-900 font-bold">₹ {typeof subtotal === "number" ? subtotal.toFixed(2) : subtotal}</span>
                   </div>
 
                   {discount > 0 && (
                     <div className="flex justify-between items-center text-emerald-600">
                       <span>Discount</span>
-                      <span className="font-bold">-₹ {discount}</span>
+                      <span className="font-bold">-₹ {Number(discount).toFixed(2)}</span>
                     </div>
                   )}
 
                   {ezDiscountAmount > 0 && (
                     <div className="flex justify-between items-center text-emerald-600">
                       <span>EZ Coins Discount</span>
-                      <span className="font-bold">-₹ {ezDiscountAmount}</span>
+                      <span className="font-bold">-₹ {Number(ezDiscountAmount).toFixed(2)}</span>
                     </div>
                   )}
 
+                  <div className="flex justify-between items-center text-slate-600">
+                    <span>GST / Tax (18%)</span>
+                    <span className="text-slate-900 font-bold">₹ {Number(currentTax).toFixed(2)}</span>
+                  </div>
+
                   <div className="border-t border-slate-100 pt-4 my-2 flex justify-between items-center">
                     <span className="text-base font-black text-slate-900">Total Amount</span>
-                   <span className="text-xl font-black text-slate-900">
-    ₹ {Number(finalTotal).toFixed(2)}
-  </span>
+                    <span className="text-xl font-black text-slate-900">
+                      ₹ {Number(finalTotal).toFixed(2)}
+                    </span>
                   </div>
                 </div>
 

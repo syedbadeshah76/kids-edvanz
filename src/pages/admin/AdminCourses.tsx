@@ -247,7 +247,7 @@ const AdminCourses = () => {
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            All Courses
+            Recorded Courses
           </button>
           <button
             type="button"
@@ -258,7 +258,7 @@ const AdminCourses = () => {
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            Live Course Approvals
+            Live Courses
           </button>
         </div>
 

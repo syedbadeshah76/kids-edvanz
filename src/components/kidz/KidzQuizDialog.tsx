@@ -12,11 +12,83 @@ import {
 } from "@/components/ui/dialog";
 import { useAppState } from "@/lib/kidz/kidz-app-state";
 import { quizService } from "@/services/kidz/quiz.service";
+import { apiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import type { QuizQuestionDTO, QuizSubmitAnswer } from "@/types/kidz/api.types";
 
 const QUESTION_SECONDS = 30;
 const answerLetters = ["A", "B", "C", "D"];
+
+const normalizeQuizOptions = (raw: any): { key: string; text: string }[] => {
+  const LETTERS = ["A", "B", "C", "D", "E", "F"];
+  if (!raw) return [];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed) return normalizeQuizOptions(parsed);
+    } catch {
+      return [{ key: "A", text: raw }];
+    }
+  }
+  if (Array.isArray(raw)) {
+    return raw.map((opt, i) => {
+      if (opt && typeof opt === "object") {
+        return {
+          key: String(opt.key ?? opt.optionKey ?? opt.value ?? opt.id ?? LETTERS[i] ?? `opt-${i}`),
+          text: String(opt.text ?? opt.optionText ?? opt.label ?? opt.value ?? `Option ${i + 1}`),
+        };
+      }
+      return { key: LETTERS[i] || `opt-${i}`, text: String(opt) };
+    });
+  }
+  if (typeof raw === "object") {
+    return Object.entries(raw)
+      .filter(([, v]) => v != null && String(v).trim() !== "")
+      .map(([k, v]) => ({ key: k, text: String(v) }));
+  }
+  return [];
+};
+
+const extractOptionsFromQuestion = (q: any): { key: string; text: string }[] => {
+  if (!q) return [];
+  const raw = q.options ?? q.optionList ?? q.choices ?? q.questionOptions;
+  const list = normalizeQuizOptions(raw);
+  if (list.length > 0) return list;
+
+  // Check optionA, optionB, optionC, optionD, option1, option2 etc.
+  const extracted: { key: string; text: string }[] = [];
+  ["A", "B", "C", "D", "E"].forEach((letter) => {
+    const val = q[`option${letter}`] ?? q[`option_${letter.toLowerCase()}`] ?? q[`opt${letter}`];
+    if (val != null && String(val).trim() !== "") {
+      extracted.push({ key: letter, text: String(val) });
+    }
+  });
+  if (extracted.length > 0) return extracted;
+
+  [1, 2, 3, 4, 5].forEach((num, idx) => {
+    const val = q[`option${num}`] ?? q[`option_${num}`];
+    if (val != null && String(val).trim() !== "") {
+      extracted.push({ key: ["A", "B", "C", "D", "E"][idx] || String(num), text: String(val) });
+    }
+  });
+
+  return extracted;
+};
+
+const normalizeQuizQuestion = (q: any, qIdx: number): QuizQuestionDTO => {
+  const options = extractOptionsFromQuestion(q);
+  return {
+    attemptQuestionId: String(q.attemptQuestionId || q.id || q.questionId || `q-${qIdx + 1}`),
+    questionText: String(q.questionText || q.question || q.text || q.title || `Question ${qIdx + 1}`),
+    marks: typeof q.marks === "number" ? q.marks : (q.points ? Number(q.points) : 1),
+    options: options.length > 0 ? options : [
+      { key: "A", text: "Option A" },
+      { key: "B", text: "Option B" },
+      { key: "C", text: "Option C" },
+      { key: "D", text: "Option D" },
+    ],
+  };
+};
 
 export function KidzQuizDialog({
   quizId,
@@ -79,7 +151,23 @@ export function KidzQuizDialog({
       .startAttempt(quizId)
       .then(async (attempt) => {
         setAttemptId(attempt.attemptId);
-        const qList = await quizService.getAttemptQuestions(attempt.attemptId);
+        let rawList: any[] = [];
+        try {
+          rawList = await quizService.getAttemptQuestions(attempt.attemptId);
+        } catch {
+          rawList = [];
+        }
+
+        if (!Array.isArray(rawList) || rawList.length === 0) {
+          try {
+            const rawQ: any = await apiClient.get(`/quizzes/${quizId}/questions`);
+            const qData = rawQ?.data?.data ?? rawQ?.data ?? rawQ;
+            if (Array.isArray(qData)) rawList = qData;
+            else if (Array.isArray(qData?.content)) rawList = qData.content;
+          } catch {}
+        }
+
+        const qList = (Array.isArray(rawList) ? rawList : []).map(normalizeQuizQuestion);
         setQuestions(qList);
       })
       .catch((err) => {
@@ -98,8 +186,12 @@ export function KidzQuizDialog({
     async (selectedIdx: number | null) => {
       if (!question || finished) return;
 
+      const currentOptions = Array.isArray(question.options)
+        ? question.options
+        : extractOptionsFromQuestion(question);
+
       const selectedOptionKey =
-        selectedIdx !== null ? question.options[selectedIdx]?.key : undefined;
+        selectedIdx !== null ? currentOptions[selectedIdx]?.key : undefined;
 
       const nextAnswer: QuizSubmitAnswer = {
         attemptQuestionId: question.attemptQuestionId,
@@ -116,6 +208,12 @@ export function KidzQuizDialog({
       if (index + 1 >= questions.length) {
         setCorrect(nextCorrect);
         setFinished(true);
+
+        if (quizId) {
+          try {
+            localStorage.setItem(`edvanz_quiz_completed_${quizId}`, "true");
+          } catch {}
+        }
 
         // If active attempt on backend, submit
         if (attemptId) {
@@ -244,7 +342,7 @@ export function KidzQuizDialog({
             </div>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              {question.options.map((opt, i) => {
+              {(Array.isArray(question.options) ? question.options : extractOptionsFromQuestion(question)).map((opt, i) => {
                 const isPicked = picked === i;
                 const state = isPicked ? "correct" : "idle";
 

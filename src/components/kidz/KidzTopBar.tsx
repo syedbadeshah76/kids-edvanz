@@ -11,6 +11,7 @@ import {
   BookOpen,
   X,
   Loader2,
+  Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -30,12 +31,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { useKidzAuth } from "@/contexts/kidz/KidzAuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { useAppState } from "@/lib/kidz/kidz-app-state";
 import { notificationsService } from "@/services/kidz/notifications.service";
+import { streaksService } from "@/services/kidz/streaks.service";
+import { achievementsService } from "@/services/kidz/achievements.service";
 import { coursesService as kidzCoursesService } from "@/services/kidz/courses.service";
-import type { CourseDTO, NotificationDTO } from "@/types/kidz/api.types";
+import type { CourseDTO, NotificationDTO, StreakDTO } from "@/types/kidz/api.types";
 
 function getKidzNotificationIcon(type?: string) {
   const t = String(type ?? "").toUpperCase();
@@ -92,6 +100,8 @@ export function KidzTopBar() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [liveNotifications, setLiveNotifications] = useState<NotificationDTO[]>([]);
+  const [streak, setStreak] = useState<StreakDTO | null>(null);
+  const [xp, setXp] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
@@ -170,6 +180,42 @@ export function KidzTopBar() {
       .catch(() => {
         setLiveNotifications([]);
       });
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let isMounted = true;
+
+    const loadStreak = () => {
+      streaksService
+        .getStudentStreak()
+        .then((data) => {
+          if (isMounted && data) {
+            setStreak(data);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const loadXp = () => {
+      achievementsService
+        .getStudentAchievements()
+        .then((res) => {
+          if (isMounted && res?.totalXp != null) {
+            setXp(res.totalXp);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadStreak();
+    loadXp();
+
+    window.addEventListener("kidz_streak_update", loadStreak);
+    return () => {
+      isMounted = false;
+      window.removeEventListener("kidz_streak_update", loadStreak);
+    };
   }, [isAuthenticated]);
 
   const currentStudentName =
@@ -438,23 +484,113 @@ export function KidzTopBar() {
         </form>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-4">
+      <div className="flex items-center gap-2 sm:gap-3">
+        {/* Shopping Cart Pill */}
+        <Link
+          to="/kidz/cart"
+          className="flex items-center gap-1.5 rounded-full bg-purple-100/90 px-3 py-1.5 text-xs font-bold text-purple-700 transition-transform hover:scale-105 hover:bg-purple-200/90 focus-visible:outline-none"
+          aria-label="Shopping Cart"
+        >
+          <ShoppingCart className="size-4" />
+          {cartCount > 0 && <span className="font-extrabold">{cartCount}</span>}
+        </Link>
+
+        {/* Learning Streak Pill with Popover */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              className="flex items-center gap-1.5 rounded-full bg-purple-100/90 px-3 py-1.5 text-xs font-bold text-purple-700 transition-transform hover:scale-105 hover:bg-purple-200/90 focus-visible:outline-none cursor-pointer"
+              aria-label={`Study streak: ${streak?.currentStreak ?? 0} days, longest streak: ${streak?.longestStreak ?? 0} days`}
+              title={`Current Streak: ${streak?.currentStreak ?? 0} days | Longest: ${streak?.longestStreak ?? 0} days`}
+            >
+              <Flame className="size-4 text-purple-600 fill-purple-300" />
+              <span className="font-extrabold">{streak?.currentStreak ?? 0}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-72 rounded-2xl p-4 shadow-xl border border-slate-100 bg-white">
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="flex size-9 items-center justify-center rounded-xl bg-purple-100 text-purple-600">
+                <Flame className="size-5 fill-purple-300" />
+              </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-900">Learning Streak</h4>
+                <p className="text-[11px] text-slate-500 font-medium">Keep learning daily to grow!</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              <div className="rounded-xl bg-purple-50/80 p-2.5 border border-purple-100/70">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600">Current</span>
+                <p className="text-base font-black text-purple-900 mt-0.5">
+                  {streak?.currentStreak ?? 0} <span className="text-xs font-semibold text-purple-700">Days</span>
+                </p>
+              </div>
+              <div className="rounded-xl bg-amber-50/80 p-2.5 border border-amber-100/70">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600">Longest Streak</span>
+                <p className="text-base font-black text-amber-900 mt-0.5">
+                  {streak?.longestStreak ?? 0} <span className="text-xs font-semibold text-amber-700">Days</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              {streak?.totalActiveDays != null && (
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Total Active Days</span>
+                  <span className="font-bold text-slate-900">{streak.totalActiveDays} days</span>
+                </div>
+              )}
+              {streak?.nextMilestone != null && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Next Milestone</span>
+                    <span className="font-bold text-purple-700">{streak.nextMilestone} days</span>
+                  </div>
+                  {streak.progressPercentage != null && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-purple-500 to-indigo-500 transition-all duration-300"
+                        style={{ width: `${Math.min(100, Math.max(0, streak.progressPercentage))}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+              {streak?.activeToday ? (
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 pt-1">
+                  <Check className="size-3.5" />
+                  <span>Active today — Streak saved!</span>
+                </div>
+              ) : (
+                <p className="text-[11px] font-semibold text-slate-500 pt-1">
+                  Complete a lesson or quiz today to maintain your streak!
+                </p>
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        {/* XP Points Pill */}
+        <div
+          className="hidden sm:flex items-center gap-1.5 rounded-full bg-sky-100/90 px-3 py-1.5 text-xs font-bold text-sky-700 select-none"
+          title={`Total Learning XP: ${xp != null ? xp.toLocaleString() : 4820}`}
+        >
+          <Zap className="size-4 text-sky-600 fill-sky-300" />
+          <span className="font-extrabold">{xp != null ? xp.toLocaleString() : "4820"}</span>
+        </div>
+
         {/* Notifications Dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="relative size-10 rounded-full text-slate-600 hover:bg-slate-100"
+            <button
+              className="relative flex size-9 items-center justify-center rounded-full bg-emerald-100/90 text-emerald-700 transition-transform hover:scale-105 hover:bg-emerald-200/90 focus-visible:outline-none cursor-pointer"
               aria-label="Notifications"
             >
-              <Bell className="size-5" />
+              <Bell className="size-4 text-emerald-600" />
               {unreadNotifications.length > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-white">
-                  {unreadNotifications.length > 9 ? "9+" : unreadNotifications.length}
-                </span>
+                <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-red-500 ring-2 ring-white" />
               )}
-            </Button>
+            </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-80 rounded-2xl p-2 shadow-lg">
             <div className="flex items-center justify-between px-3 py-2">
@@ -527,24 +663,6 @@ export function KidzTopBar() {
             </div>
           </DropdownMenuContent>
         </DropdownMenu>
-
-        {/* Shopping Cart Button */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative size-10 rounded-full text-slate-600 hover:bg-slate-100"
-          asChild
-          aria-label="Shopping Cart"
-        >
-          <Link to="/cart">
-            <ShoppingCart className="size-5" />
-            {cartCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white ring-2 ring-white">
-                {cartCount}
-              </span>
-            )}
-          </Link>
-        </Button>
 
         {/* User Profile Pill */}
         <DropdownMenu>

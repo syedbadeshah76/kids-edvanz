@@ -293,7 +293,8 @@ export function useUnreadNotificationCount() {
   return useQuery({
     queryKey: queryKeys.unreadCount(),
     queryFn: () => notificationsService.getUnreadCount(),
-    refetchInterval: 30000, // Refetch every 30 seconds
+    refetchInterval: 120000, // Smart refetch every 2 minutes
+    refetchOnWindowFocus: true,
   });
 }
 

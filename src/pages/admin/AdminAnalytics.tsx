@@ -43,7 +43,7 @@ const formatDecimals = (val: number | string | null | undefined, decimals = 2): 
 };
 
 const fmtMoney = (n: number) =>
-  `$ ${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  ` ${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function StatCard({
   icon, label, value, changePct, accent,
@@ -219,6 +219,7 @@ const AdminAnalytics = () => {
           )}
         </div>
 
+
         {/* Revenue Trend + Enrollments */}
         <div className="grid lg:grid-cols-2 gap-6 mb-6">
           <Card className="shadow-sm">
@@ -230,8 +231,8 @@ const AdminAnalytics = () => {
                     <LineChart data={revenueTrendData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                       <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#64748b" }} axisLine={{ stroke: "#e2e8f0" }} />
-                      <YAxis tick={{ fontSize: 12, fill: "#64748b" }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}`} />
-                      <Tooltip formatter={(v: number) => `$${v.toLocaleString()}`} />
+                      <YAxis tick={{ fontSize: 12, fill: "#64748b" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}`} />
+                      <Tooltip formatter={(v: number) => `${v.toLocaleString()}`} />
                       <Line type="monotone" dataKey="grossRevenue" name="Gross Revenue" stroke="#06b6d4" strokeWidth={2.5} dot={{ r: 4, fill: "#06b6d4" }} activeDot={{ r: 6 }} />
                       <Line type="monotone" dataKey="platformFee" name="Platform Fee" stroke="#2563eb" strokeWidth={2.5} dot={{ r: 4, fill: "#2563eb" }} activeDot={{ r: 6 }} />
                     </LineChart>
@@ -346,7 +347,7 @@ const AdminAnalytics = () => {
                     <TableCell><span className="h-7 w-7 inline-flex items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-semibold">{i.rank ?? idx + 1}</span></TableCell>
                     <TableCell className="font-mono text-xs">{i.instructorId ?? i.id ?? '—'}</TableCell>
                     <TableCell className="font-medium">{i.instructorName ?? i.name ?? '—'}</TableCell>
-                    <TableCell>$ {(i.revenue ?? 0).toFixed(2)}</TableCell>
+                    <TableCell> {(i.revenue ?? 0).toFixed(2)}</TableCell>
                     <TableCell>{i.courses ?? 0}</TableCell>
                     <TableCell>{(i.students ?? 0).toLocaleString()}</TableCell>
                     <TableCell><span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />{(i.rating ?? 0).toFixed(1)}</span></TableCell>
@@ -367,7 +368,7 @@ const AdminAnalytics = () => {
                 <p className="font-semibold text-sm leading-snug mb-2 line-clamp-2">{c.title}</p>
                 <p className="text-xs text-muted-foreground mb-3">by<br /><span className="text-foreground font-medium">{c.instructorName ?? c.instructor ?? '—'}</span></p>
                 <div className="flex justify-between text-xs text-muted-foreground mt-3"><span>Students</span><span className="text-foreground font-semibold">{c.students ?? 0}</span></div>
-                <div className="flex justify-between text-xs text-muted-foreground mt-1"><span>Revenue</span><span className="text-primary font-semibold">$ {(c.revenue ?? 0).toLocaleString()}</span></div>
+                <div className="flex justify-between text-xs text-muted-foreground mt-1"><span>Revenue</span><span className="text-primary font-semibold">{(c.revenue ?? 0).toLocaleString()}</span></div>
               </CardContent>
             </Card>
           ))}
@@ -394,7 +395,7 @@ const AdminAnalytics = () => {
                 {(payments.data || []).map((m) => (
                   <div key={m.method} className="flex items-center justify-between text-sm py-2 px-3 bg-muted/40 rounded-lg">
                     <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full" style={{ background: m.color }} />{m.method}</span>
-                    <span className="font-semibold">$ {m.amount.toLocaleString()}</span>
+                    <span className="font-semibold"> {m.amount.toLocaleString()}</span>
                   </div>
                 ))}
               </div>
@@ -412,7 +413,7 @@ const AdminAnalytics = () => {
                         <span className="font-medium">{r.region}</span>
                         <span className="text-primary ml-3 text-xs">{formatDecimals(r.percentage, 2)} %</span>
                       </div>
-                      <span className="font-semibold">$ {r.revenue.toLocaleString()}</span>
+                      <span className="font-semibold"> {r.revenue.toLocaleString()}</span>
                     </div>
                     <Progress value={Number(formatDecimals(r.percentage, 2))} className="h-1.5" />
                     <p className="text-xs text-muted-foreground mt-1">{r.students.toLocaleString()} students</p>

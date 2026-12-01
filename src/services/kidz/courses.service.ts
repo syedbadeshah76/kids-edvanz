@@ -6,6 +6,12 @@ import type {
   LessonDTO,
   LessonSessionDTO,
   SaveLessonSessionRequest,
+  CourseLeaderboardEntry,
+  CourseLeaderboardResponse,
+  StudentCoursesResponseDTO,
+  StudentCourseItemDTO,
+  StudentCourseDetailDTO,
+  StudentCourseDetailModuleDTO,
 } from "@/types/kidz/api.types";
 
 export interface CourseCatalogParams {
@@ -167,13 +173,130 @@ export const coursesService = {
   async getStudentCourses(
     filter: "ALL" | "IN_PROGRESS" | "COMPLETED" = "ALL",
     page = 0,
-    size = 10,
+    size = 50,
   ): Promise<CourseDTO[]> {
-    const response = await apiClient.get<CourseDTO[]>(
-      `/student/courses?filter=${filter}&page=${page}&size=${size}&learningSector=KIDS`,
+    const response = await apiClient.get<any>(
+      `/student/courses?filter=${filter}&page=${page}&size=${size}`,
     );
-    const list = unwrapArray<CourseDTO>(response);
-    return list.filter((c) => !c.learningSector || (c.learningSector || "").toUpperCase() === "KIDS");
+    const list = unwrapArray<any>(response);
+    return list
+      .filter((c) => !c.learningSector || (c.learningSector || "").toUpperCase() === "KIDS")
+      .map((c) => ({
+        ...c,
+        id: String(c.id || c.courseId || ""),
+        courseId: String(c.courseId || c.id || ""),
+      }));
+  },
+
+  /**
+   * Get student's enrolled courses full payload with summary and content list
+   * Matches GET /student/courses?filter=ALL&page=0&size=10
+   */
+  async getStudentCoursesData(
+    filter: "ALL" | "IN_PROGRESS" | "COMPLETED" = "ALL",
+    page = 0,
+    size = 50,
+  ): Promise<StudentCoursesResponseDTO> {
+    const response = await apiClient.get<any>(
+      `/student/courses?filter=${filter}&page=${page}&size=${size}`,
+    );
+    const rawData = unwrapData<any>(response) || response.data || response;
+    const coursesContent = unwrapArray<StudentCourseItemDTO>(response);
+    const normalizedCourses: StudentCourseItemDTO[] = coursesContent.map((c: any) => ({
+      courseId: String(c.courseId || c.id || ""),
+      id: String(c.id || c.courseId || ""),
+      title: c.title || "Untitled Course",
+      thumbnailUrl: c.thumbnailUrl || "",
+      progressPercentage: Number(c.progressPercentage ?? 0),
+      completedLessons: Number(c.completedLessons ?? 0),
+      totalLessons: Number(c.totalLessons ?? 0),
+      status: c.status || "NOT_STARTED",
+      reminder: c.reminder ?? null,
+    }));
+
+    return {
+      summary: rawData?.summary || {
+        enrolled: normalizedCourses.length,
+        inProgress: normalizedCourses.filter((c) => c.status === "IN_PROGRESS").length,
+        completed: normalizedCourses.filter((c) => c.status === "COMPLETED").length,
+        hoursLearned: 0,
+      },
+      courses: {
+        content: normalizedCourses,
+        totalElements: rawData?.courses?.totalElements ?? normalizedCourses.length,
+        totalPages: rawData?.courses?.totalPages ?? 1,
+        size: rawData?.courses?.size ?? size,
+        number: rawData?.courses?.number ?? page,
+      },
+    };
+  },
+
+  /**
+   * Get single enrolled course details with modules, progress, and quizzes
+   * Matches GET /student/courses/{courseId}
+   */
+  async getStudentCourseDetails(courseId: string): Promise<StudentCourseDetailDTO> {
+    const response = await apiClient.get<any>(`/student/courses/${encodeURIComponent(courseId)}`);
+    const data = unwrapData<any>(response) || response.data || response;
+
+    const rawModules = Array.isArray(data?.modules) ? data.modules : [];
+    const normalizedModules: StudentCourseDetailModuleDTO[] = rawModules.map((m: any, mIdx: number) => ({
+      moduleId: String(m.moduleId || m.id || `mod-${mIdx}`),
+      id: String(m.id || m.moduleId || `mod-${mIdx}`),
+      title: m.title || `Module ${mIdx + 1}`,
+      description: m.description || null,
+      durationMinutes: Number(m.durationMinutes ?? 0),
+      progressPercentage: Number(m.progressPercentage ?? 0),
+      completed: Boolean(m.completed),
+      optional: Boolean(m.optional),
+      lessons: Array.isArray(m.lessons)
+        ? m.lessons.map((l: any, lIdx: number) => ({
+            id: String(l.id || l.lessonId || `lesson-${mIdx}-${lIdx}`),
+            lessonId: String(l.lessonId || l.id || `lesson-${mIdx}-${lIdx}`),
+            title: l.title || `Lesson ${lIdx + 1}`,
+            duration: l.duration,
+            durationMinutes: l.durationMinutes,
+            durationSeconds: l.durationSeconds || l.videoDurationSeconds,
+            videoUrl: l.videoUrl || l.streamUrl || l.playbackUrl,
+            completed: Boolean(l.completed || l.isCompleted),
+            isCompleted: Boolean(l.completed || l.isCompleted),
+            inProgress: Boolean(l.inProgress),
+            orderIndex: l.orderIndex ?? lIdx,
+            description: l.description,
+          }))
+        : [],
+      quiz: m.quiz
+        ? {
+            quizId: String(m.quiz.quizId || m.quiz.id || ""),
+            title: m.quiz.title || "Quiz Challenge",
+            durationMinutes: Number(m.quiz.durationMinutes ?? 10),
+            questionCount: Number(m.quiz.questionCount ?? 5),
+            passingPercentage: Number(m.quiz.passingPercentage ?? 70),
+            attempted: Boolean(m.quiz.attempted),
+            passed: Boolean(m.quiz.passed),
+            score: m.quiz.score,
+            remainingAttempts: m.quiz.remainingAttempts,
+            available: m.quiz.available ?? true,
+          }
+        : null,
+    }));
+
+    return {
+      courseId: String(data?.courseId || data?.id || courseId),
+      id: String(data?.id || data?.courseId || courseId),
+      title: data?.title || "Course",
+      description: data?.description || "",
+      thumbnailUrl: data?.thumbnailUrl || "",
+      totalModules: Number(data?.totalModules ?? normalizedModules.length),
+      completedModules: Number(data?.completedModules ?? 0),
+      totalLessons: Number(data?.totalLessons ?? 0),
+      completedLessons: Number(data?.completedLessons ?? 0),
+      completedQuizzes: Number(data?.completedQuizzes ?? 0),
+      totalQuizzes: Number(data?.totalQuizzes ?? 0),
+      progressPercentage: Number(data?.progressPercentage ?? 0),
+      status: data?.status || "NOT_STARTED",
+      modules: normalizedModules,
+    };
   },
 
   /**
@@ -470,6 +593,48 @@ export const coursesService = {
         size: payload.size,
         totalElements: 0,
         totalPages: 0,
+      };
+    }
+  },
+
+  /**
+   * GET /student/{courseId}/leaderboard
+   * Fetch leaderboard for students enrolled in the specific course
+   */
+  async getCourseLeaderboard(courseId: string): Promise<CourseLeaderboardResponse> {
+    if (!courseId) {
+      return { courseId: "", leaderboard: [] };
+    }
+    try {
+      const response = await apiClient.get<any>(`/student/${encodeURIComponent(courseId)}/leaderboard`);
+      const data = unwrapData(response) || response.data || response;
+      const rawList = Array.isArray(data?.leaderboard)
+        ? data.leaderboard
+        : Array.isArray(data)
+        ? data
+        : [];
+
+      return {
+        courseId: String(data?.courseId ?? courseId),
+        quizId: data?.quizId ? String(data.quizId) : undefined,
+        quizTitle: data?.quizTitle ? String(data.quizTitle) : undefined,
+        leaderboard: rawList.map((item: any, idx: number) => ({
+          rank: Number(item?.rank ?? idx + 1),
+          studentId: String(item?.studentId ?? item?.id ?? item?.userId ?? ""),
+          fullName: String(item?.fullName ?? item?.name ?? "Student").trim(),
+          obtainedMarks: Number(item?.obtainedMarks ?? item?.score ?? 0),
+          totalMarks: Number(item?.totalMarks ?? item?.maxScore ?? 100),
+          percentage: Number(
+            item?.percentage ?? (item?.totalMarks ? (item.obtainedMarks / item.totalMarks) * 100 : 0)
+          ),
+          avatar: item?.avatar || item?.profilePicture || undefined,
+        })),
+      };
+    } catch (err) {
+      console.warn("Failed to fetch course leaderboard:", err);
+      return {
+        courseId,
+        leaderboard: [],
       };
     }
   },

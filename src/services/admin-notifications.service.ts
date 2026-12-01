@@ -120,7 +120,7 @@ class AdminNotificationsService {
     try {
       res = await apiClient.get<unknown>("/admin/notifications");
     } catch {
-      res = await apiClient.get<unknown>("/admin/users/notifications");
+      // res = await apiClient.get<unknown>("/admin/users/notifications");
     }
     return normalizeList(res)
       .filter((n) => !!(n?.adminNotificationId || (n as any)?.id || (n as any)?.notificationId))
@@ -163,7 +163,7 @@ class AdminNotificationsService {
     try {
       await apiClient.post<unknown>("/admin/notifications", body, { headers });
     } catch {
-      await apiClient.post<unknown>("/admin/users/notifications", body, { headers });
+      // await apiClient.post<unknown>("/admin/users/notifications", body, { headers });
     }
   }
 

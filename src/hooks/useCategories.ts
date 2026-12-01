@@ -108,8 +108,8 @@ export function useCategories(
           setSector(detectedSector);
         }
       }
-      // Compute stats from tree to avoid redundant network request
-      const statsRes = await categoriesService.getCategoryStats(tree);
+      // Fetch real summary stats from backend GET /admin/categories/summary with fallback
+      const statsRes = await categoriesService.getCategoryStats(tree, activeSector);
       setState((s) => ({
         ...s,
         tree,

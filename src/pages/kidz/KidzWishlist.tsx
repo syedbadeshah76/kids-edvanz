@@ -32,9 +32,9 @@ type CourseActionStatus = "purchased" | "in_cart" | "not_in_cart";
 
 function getResolvedProductId(item: WishlistItem, meta?: any): string {
   return String(
-    meta?.productId ||
+    item.productId ||
+      meta?.productId ||
       meta?.product_id ||
-      (item as any).productId ||
       (item as any).product_id ||
       item.courseId,
   );
@@ -94,7 +94,7 @@ export function KidzWishlist() {
   const [addingId, setAddingId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
-  const [statusLoading, setStatusLoading] = useState<boolean>(true);
+  const [statusLoading, setStatusLoading] = useState<boolean>(false);
   const [courseMetaMap, setCourseMetaMap] = useState<Record<string, any>>({});
   const fetchedCourseIdsRef = useRef<Set<string>>(new Set());
 
@@ -257,10 +257,10 @@ export function KidzWishlist() {
     return "not_in_cart";
   };
 
-  const handleRemove = async (courseId: string, title?: string) => {
-    setRemovingId(courseId);
+  const handleRemove = async (courseIdOrProductId: string, title?: string) => {
+    setRemovingId(courseIdOrProductId);
     try {
-      await removeFromWishlist(courseId);
+      await removeFromWishlist(courseIdOrProductId);
       toast.success(
         title ? `"${title}" removed from wishlist` : "Removed from wishlist",
       );
@@ -278,7 +278,7 @@ export function KidzWishlist() {
     setAddingId(courseId);
     try {
       let meta = courseMetaMap[courseId];
-      if (!meta) {
+      if (!meta && !item.title) {
         meta = await resolveCourseMeta(courseId);
       }
 
@@ -325,23 +325,33 @@ export function KidzWishlist() {
       const effectiveOrig = rawOrig > 0 ? rawOrig : rawDisc;
       const effectiveDisc = rawDisc > 0 ? rawDisc : effectiveOrig;
 
-      await addToCart({
-        id: targetProductId,
-        productId: targetProductId,
-        courseId,
-        title: item.title || meta?.title || "Course",
-        thumbnail:
-          item.thumbnail || meta?.thumbnailUrl || meta?.thumbnail || "",
-        instructor: item.instructor || meta?.instructorName || "Instructor",
-        price: effectiveOrig,
-        originalPrice: effectiveOrig > effectiveDisc ? effectiveOrig : undefined,
-        discountedPrice: effectiveDisc,
-        isLive: isLiveCourse,
-        productType: isLiveCourse ? "LIVE_COURSE" : "COURSE",
-        totalLessons: item.lessons ?? meta?.totalLessons,
-      });
+      // Remove from wishlist when moved to cart and ensure cart state stays synced.
+      try {
+        await removeFromWishlist(item.productId || item.courseId);
+      } catch {
+        /* ignore */
+      }
 
-      // Keep the course in the Wishlist and ensure cart state stays synced.
+      try {
+        await addToCart({
+          id: targetProductId,
+          productId: targetProductId,
+          courseId,
+          title: item.title || meta?.title || "Course",
+          thumbnail:
+            item.thumbnail || meta?.thumbnailUrl || meta?.thumbnail || "",
+          instructor: item.instructor || meta?.instructorName || "Instructor",
+          price: effectiveOrig,
+          originalPrice: effectiveOrig > effectiveDisc ? effectiveOrig : undefined,
+          discountedPrice: effectiveDisc,
+          isLive: isLiveCourse,
+          productType: isLiveCourse ? "LIVE_COURSE" : "COURSE",
+          totalLessons: item.lessons ?? meta?.totalLessons,
+        });
+      } catch (err: any) {
+        console.warn("Could not add course to cart during move-to-cart:", err);
+      }
+
       await refreshCart();
     } catch (err: any) {
       const errCode = err?.response?.data?.code;
@@ -444,8 +454,6 @@ export function KidzWishlist() {
               const isRemoving = removingId === item.courseId;
               const isAdding = addingId === item.courseId;
               const actionStatus = getCourseStatus(item);
-              const isCheckingInitialStatus =
-                statusLoading && actionStatus === "not_in_cart";
 
               return (
                 <article
@@ -497,7 +505,7 @@ export function KidzWishlist() {
                     <div className="flex items-center gap-2.5">
                       <button
                         type="button"
-                        onClick={() => handleRemove(item.courseId, item.title)}
+                        onClick={() => handleRemove(item.productId || item.courseId, item.title)}
                         disabled={isRemoving || isAdding}
                         aria-label="Remove from wishlist"
                         title="Remove from wishlist"
@@ -508,16 +516,7 @@ export function KidzWishlist() {
                     </div>
 
                     {/* Bottom: Status-based Action Button */}
-                    {isCheckingInitialStatus ? (
-                      <Button
-                        type="button"
-                        disabled
-                        className="rounded-xl bg-slate-100 text-slate-500 font-bold text-xs px-5 py-2.5 flex items-center gap-2 shadow-none"
-                      >
-                        <Loader2 className="size-3.5 animate-spin" />
-                        <span>Checking...</span>
-                      </Button>
-                    ) : actionStatus === "purchased" ? (
+                    {actionStatus === "purchased" ? (
                       <Button
                         type="button"
                         disabled={isRemoving}
@@ -553,7 +552,7 @@ export function KidzWishlist() {
                         ) : (
                           <ShoppingCart className="size-3.5" />
                         )}
-                        <span>{isAdding ? "Adding..." : "Add to Cart"}</span>
+                        <span>{isAdding ? "Adding..." : "Move to cart"}</span>
                       </Button>
                     )}
                   </div>

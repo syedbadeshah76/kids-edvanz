@@ -128,10 +128,33 @@ export const NotificationsPanel = () => {
   };
 
   useEffect(() => {
+    // Only fetch if authenticated (has accessToken)
+    const hasToken = !!localStorage.getItem("accessToken");
+    if (!hasToken) return;
+
+    // Initial fetch
     fetchUnreadCount();
-    // Poll unread count every 30 seconds
-    const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
+
+    // Smart polling: poll every 2 minutes ONLY when tab is active/visible
+    const POLL_INTERVAL_MS = 120_000;
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchUnreadCount();
+      }
+    }, POLL_INTERVAL_MS);
+
+    // Refresh when user returns to this tab
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchUnreadCount();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, []);
 
   const handleOpen = async () => {
