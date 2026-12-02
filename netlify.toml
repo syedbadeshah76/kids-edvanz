@@ -1,0 +1,45 @@
+# Netlify config — builds the Vite app and publishes ONLY the built `dist` folder.
+# (Publishing the project root serves raw /src/main.tsx as application/octet-stream,
+#  which causes "Failed to load module script ... MIME type application/octet-stream".)
+#
+# SPA routing is handled by public/_redirects (copied into dist on build).
+#
+# API URLs: set these in Netlify → Site configuration → Environment variables
+# (they are not committed because .env is git-ignored):
+#   VITE_API_URL                 e.g. https://api-dev.edvanz.co/api
+#   VITE_WORDPRESS_API_BASE_URL  e.g. https://cms.edvanz.co/wp-json/edvanz/v1
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Built JS/CSS have content hashes in their names → safe to cache forever
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# PWA: service worker files must never be cached, or users get stuck on old versions
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+
+[[headers]]
+  for = "/workbox-*.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
