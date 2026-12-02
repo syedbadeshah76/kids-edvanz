@@ -38,6 +38,7 @@ import {
   Check,
   Trash2,
   X,
+  Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,7 @@ export interface HtmlEditorProps {
   placeholder?: string;
   minHeight?: number;
   className?: string;
+  onUploadImage?: (file: File) => Promise<string>;
 }
 
 type ViewMode = "visual" | "split" | "code";
@@ -198,6 +200,20 @@ function cleanUpHtml(raw: string): string {
   return beautifyHtml(cleaned);
 }
 
+function escapeHtmlAttr(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function isImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif|svg)$/i.test(file.name);
+}
+
 /**
  * Enhanced WYSIWYG HTML editor inspired by https://wysiwyghtml.com/
  * Features:
@@ -217,6 +233,7 @@ export const HtmlEditor = ({
   placeholder = "Write your HTML message here...",
   minHeight = 220,
   className,
+  onUploadImage,
 }: HtmlEditorProps) => {
   const { toast } = useToast();
   const visualRef = useRef<HTMLDivElement>(null);
@@ -232,6 +249,7 @@ export const HtmlEditor = ({
 
   // Insert Image modal state
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
+  const [imageTab, setImageTab] = useState<"url" | "upload">("url");
   const [imageUrl, setImageUrl] = useState("");
   const [imageAlt, setImageAlt] = useState("");
   const [imageWidth, setImageWidth] = useState("100%");
@@ -240,6 +258,7 @@ export const HtmlEditor = ({
   const [uploadedImageData, setUploadedImageData] = useState<string | null>(null);
   const [uploadedImageName, setUploadedImageName] = useState<string>("");
   const [isCompressing, setIsCompressing] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Selected image state & controls (when clicking any image in the visual editor)
   const [selectedImageEl, setSelectedImageEl] = useState<HTMLImageElement | null>(null);
@@ -350,9 +369,11 @@ export const HtmlEditor = ({
       if (visualRef.current) {
         visualRef.current.innerHTML += html;
         onChange(visualRef.current.innerHTML);
+      } else {
+        onChange((value || "") + html);
       }
     },
-    [onChange, restoreSelection]
+    [onChange, restoreSelection, value]
   );
 
   // Handle format block (Heading / Paragraph / Quote / Pre)
@@ -401,6 +422,7 @@ export const HtmlEditor = ({
   // Open Image Insertion Modal
   const openImageModal = () => {
     saveSelection();
+    setImageTab("url");
     setImageUrl("");
     setImageAlt("");
     setImageWidth("100%");
@@ -408,12 +430,17 @@ export const HtmlEditor = ({
     setImageLink("");
     setUploadedImageData(null);
     setUploadedImageName("");
+    setUploadError(null);
+    setIsCompressing(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
     setImageDialogOpen(true);
   };
 
-  // Process selected file from local computer with Canvas optimization
+  // Process selected file via presigned cloud upload (when provided) or local canvas compression
   const handleFileSelect = async (file: File) => {
-    if (!file.type.startsWith("image/")) {
+    if (!isImageFile(file)) {
       toast({
         title: "Invalid file",
         description: "Please select an image file (PNG, JPG, SVG, WebP, GIF).",
@@ -421,38 +448,67 @@ export const HtmlEditor = ({
       });
       return;
     }
+
+    setUploadError(null);
+    setUploadedImageData(null);
+    setUploadedImageName("");
+
     try {
       setIsCompressing(true);
-      const optimizedDataUrl = await compressImageForEmail(file);
-      setUploadedImageData(optimizedDataUrl);
+      const resolvedSrc = onUploadImage
+        ? await onUploadImage(file)
+        : await compressImageForEmail(file);
+
+      setUploadedImageData(resolvedSrc);
       setUploadedImageName(file.name);
       if (!imageAlt) {
         setImageAlt(file.name.replace(/\.[^/.]+$/, ""));
       }
-    } catch {
+      if (onUploadImage) {
+        toast({
+          title: "Image uploaded",
+          description: "Ready to insert into your email.",
+        });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not process image. Please try again.";
+      setUploadError(msg);
       toast({
-        title: "Compression failed",
-        description: "Could not optimize image. Using original file.",
+        title: onUploadImage ? "Image upload failed" : "Compression failed",
+        description: msg,
         variant: "destructive",
       });
     } finally {
       setIsCompressing(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 
   // Insert Image into Editor
   const handleInsertImage = () => {
-    const src = uploadedImageData || imageUrl.trim();
+    if (isCompressing) return;
+
+    const src =
+      imageTab === "upload" ? (uploadedImageData ?? "").trim() : imageUrl.trim();
     if (!src) {
       toast({
         title: "Image required",
-        description: "Please upload an image file or enter a valid URL.",
+        description:
+          imageTab === "upload"
+            ? "Please upload an image file first."
+            : "Please enter a valid image URL.",
         variant: "destructive",
       });
       return;
     }
 
-    const alt = imageAlt.trim() || "Image";
+    const alt = escapeHtmlAttr(imageAlt.trim() || "Image");
+    const safeSrc = escapeHtmlAttr(src);
     const maxWidthStyle = imageWidth === "100%" ? "100%" : imageWidth;
     const widthStyle = imageWidth === "100%" ? "100%" : imageWidth;
 
@@ -463,11 +519,17 @@ export const HtmlEditor = ({
       alignmentStyle = "display: block; margin: 12px 0 12px 16px; text-align: right;";
     }
 
-    let imgHtml = `<img src="${src}" alt="${alt}" style="max-width: ${maxWidthStyle}; width: ${widthStyle}; height: auto; border-radius: 6px; display: inline-block; object-fit: contain;" />`;
+    let imgHtml = `<img src="${safeSrc}" alt="${alt}" style="max-width: ${maxWidthStyle}; width: ${widthStyle}; height: auto; border-radius: 6px; display: inline-block; object-fit: contain;" />`;
 
     if (imageLink.trim()) {
-      const href = imageLink.startsWith("http") ? imageLink.trim() : `https://${imageLink.trim()}`;
-      imgHtml = `<a href="${href}" target="_blank" rel="noopener noreferrer" style="display: inline-block; text-decoration: none; cursor: pointer;">${imgHtml}</a>`;
+      const rawHref = imageLink.trim();
+      const href =
+        rawHref.startsWith("http://") ||
+        rawHref.startsWith("https://") ||
+        rawHref.startsWith("mailto:")
+          ? rawHref
+          : `https://${rawHref}`;
+      imgHtml = `<a href="${escapeHtmlAttr(href)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; text-decoration: none; cursor: pointer;">${imgHtml}</a>`;
     }
 
     const wrapperHtml = `<div style="${alignmentStyle}">${imgHtml}</div><p></p>`;
@@ -599,7 +661,57 @@ export const HtmlEditor = ({
     setTableDialogOpen(false);
   };
 
-  // Clipboard Paste handler (supports direct screenshot / image paste with canvas optimization)
+  // Shared helper for clipboard paste and drag-and-drop image insertion
+  const insertDirectImageFile = async (file: File, action: "pasted" | "dropped") => {
+    saveSelection();
+    const fallbackAlt = action === "pasted" ? "Pasted image" : file.name;
+
+    if (onUploadImage) {
+      toast({ title: "Uploading image...", description: file.name || "Please wait" });
+      try {
+        const hostedUrl = await onUploadImage(file);
+        insertHtmlAtSelection(
+          `<div style="text-align: center; margin: 12px 0;"><img src="${escapeHtmlAttr(hostedUrl)}" alt="${escapeHtmlAttr(fallbackAlt)}" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
+        );
+        toast({ title: "Image uploaded and inserted" });
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not upload image.";
+        toast({
+          title: "Image upload failed",
+          description: msg,
+          variant: "destructive",
+        });
+      }
+      return;
+    }
+
+    try {
+      const optimizedDataUrl = await compressImageForEmail(file);
+      insertHtmlAtSelection(
+        `<div style="text-align: center; margin: 12px 0;"><img src="${optimizedDataUrl}" alt="${escapeHtmlAttr(fallbackAlt)}" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
+      );
+      toast({
+        title:
+          action === "pasted"
+            ? "Image pasted and optimized for email"
+            : "Image dropped and optimized for email",
+      });
+    } catch {
+      const reader = new FileReader();
+      reader.onload = (loadEv) => {
+        const dataUrl = loadEv.target?.result as string;
+        insertHtmlAtSelection(
+          `<div style="text-align: center; margin: 12px 0;"><img src="${dataUrl}" alt="${escapeHtmlAttr(fallbackAlt)}" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
+        );
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Clipboard Paste handler (supports direct screenshot / image paste)
   const handlePaste = async (e: React.ClipboardEvent<HTMLDivElement>) => {
     const items = e.clipboardData?.items;
     if (items) {
@@ -608,23 +720,7 @@ export const HtmlEditor = ({
           e.preventDefault();
           const file = items[i].getAsFile();
           if (file) {
-            try {
-              const optimizedDataUrl = await compressImageForEmail(file);
-              insertHtmlAtSelection(
-                `<div style="text-align: center; margin: 12px 0;"><img src="${optimizedDataUrl}" alt="Pasted image" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
-              );
-              toast({ title: "Image pasted and optimized for email" });
-            } catch {
-              // Fallback
-              const reader = new FileReader();
-              reader.onload = (loadEv) => {
-                const dataUrl = loadEv.target?.result as string;
-                insertHtmlAtSelection(
-                  `<div style="text-align: center; margin: 12px 0;"><img src="${dataUrl}" alt="Pasted image" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
-                );
-              };
-              reader.readAsDataURL(file);
-            }
+            await insertDirectImageFile(file, "pasted");
             return;
           }
         }
@@ -635,25 +731,9 @@ export const HtmlEditor = ({
   // Drag and Drop handler for local image files
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     const files = e.dataTransfer.files;
-    if (files && files.length > 0 && files[0].type.startsWith("image/")) {
+    if (files && files.length > 0 && isImageFile(files[0])) {
       e.preventDefault();
-      const file = files[0];
-      try {
-        const optimizedDataUrl = await compressImageForEmail(file);
-        insertHtmlAtSelection(
-          `<div style="text-align: center; margin: 12px 0;"><img src="${optimizedDataUrl}" alt="${file.name}" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
-        );
-        toast({ title: "Image dropped and optimized for email" });
-      } catch {
-        const reader = new FileReader();
-        reader.onload = (loadEv) => {
-          const dataUrl = loadEv.target?.result as string;
-          insertHtmlAtSelection(
-            `<div style="text-align: center; margin: 12px 0;"><img src="${dataUrl}" alt="${file.name}" style="max-width: 100%; height: auto; border-radius: 6px; display: inline-block;" /></div><p></p>`
-          );
-        };
-        reader.readAsDataURL(file);
-      }
+      await insertDirectImageFile(files[0], "dropped");
     }
   };
 
@@ -1417,7 +1497,12 @@ export const HtmlEditor = ({
       {/* =========================================================================
           INSERT IMAGE MODAL (Upload from computer or Enter Web URL)
          ========================================================================= */}
-      <Dialog open={imageDialogOpen} onOpenChange={setImageDialogOpen}>
+      <Dialog
+        open={imageDialogOpen}
+        onOpenChange={(open) => {
+          if (!isCompressing || open) setImageDialogOpen(open);
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1426,7 +1511,11 @@ export const HtmlEditor = ({
             </DialogTitle>
           </DialogHeader>
 
-          <Tabs defaultValue="url" className="w-full">
+          <Tabs
+            value={imageTab}
+            onValueChange={(v) => setImageTab(v as "url" | "upload")}
+            className="w-full"
+          >
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="url" className="text-xs">
                 Image Web URL (Recommended for Email)
@@ -1470,42 +1559,61 @@ export const HtmlEditor = ({
               <div
                 role="button"
                 tabIndex={0}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => {
+                  if (!isCompressing) fileInputRef.current?.click();
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") fileInputRef.current?.click();
+                  if (e.key === "Enter" && !isCompressing) fileInputRef.current?.click();
                 }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
+                  if (isCompressing) return;
                   const file = e.dataTransfer.files?.[0];
                   if (file) handleFileSelect(file);
                 }}
                 className={cn(
                   "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border p-6 text-center transition hover:border-primary/60 bg-muted/20",
-                  uploadedImageData && "border-primary bg-primary/5"
+                  isCompressing && "pointer-events-none opacity-75",
+                  uploadedImageData && "border-primary bg-primary/5",
+                  uploadError && "border-destructive/60 bg-destructive/5"
                 )}
               >
-                <Upload className="h-8 w-8 text-muted-foreground" />
                 {isCompressing ? (
-                  <p className="text-xs font-semibold text-primary animate-pulse">
-                    Optimizing image for email...
-                  </p>
+                  <>
+                    <Loader2 className="h-8 w-8 text-primary animate-spin" />
+                    <p className="text-xs font-semibold text-primary">
+                      {onUploadImage
+                        ? "Uploading image to server..."
+                        : "Optimizing image for email..."}
+                    </p>
+                  </>
                 ) : uploadedImageData ? (
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold text-primary">{uploadedImageName}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Optimized for email. Click to choose another image.
-                    </p>
-                  </div>
+                  <>
+                    <Upload className="h-8 w-8 text-primary" />
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-primary">{uploadedImageName}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {onUploadImage
+                          ? "Uploaded to cloud storage. Click to choose another image."
+                          : "Optimized for email. Click to choose another image."}
+                      </p>
+                    </div>
+                  </>
                 ) : (
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-foreground">
-                      Click to upload or drag image here
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Auto-compressed to email-safe size (&lt;50KB)
-                    </p>
-                  </div>
+                  <>
+                    <Upload className="h-8 w-8 text-muted-foreground" />
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-foreground">
+                        Click to upload or drag image here
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {onUploadImage
+                          ? "PNG, JPG, WebP, GIF or SVG (hosted for reliable email delivery)"
+                          : "Auto-compressed to email-safe size (<50KB)"}
+                      </p>
+                    </div>
+                  </>
                 )}
               </div>
               <input
@@ -1518,6 +1626,10 @@ export const HtmlEditor = ({
                   if (file) handleFileSelect(file);
                 }}
               />
+
+              {uploadError && (
+                <p className="text-xs text-destructive font-medium">{uploadError}</p>
+              )}
 
               {uploadedImageData && (
                 <div className="rounded-lg border border-border p-2 bg-muted/10 max-h-40 overflow-hidden flex items-center justify-center">
@@ -1597,11 +1709,24 @@ export const HtmlEditor = ({
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" size="sm" onClick={() => setImageDialogOpen(false)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImageDialogOpen(false)}
+              disabled={isCompressing}
+            >
               Cancel
             </Button>
-            <Button size="sm" onClick={handleInsertImage}>
-              Insert Image
+            <Button
+              size="sm"
+              onClick={handleInsertImage}
+              disabled={isCompressing || (imageTab === "upload" && !uploadedImageData)}
+            >
+              {isCompressing
+                ? onUploadImage
+                  ? "Uploading..."
+                  : "Optimizing..."
+                : "Insert Image"}
             </Button>
           </DialogFooter>
         </DialogContent>

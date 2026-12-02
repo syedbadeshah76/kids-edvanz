@@ -66,6 +66,48 @@ export const BlogTableOfContents: React.FC<BlogTableOfContentsProps> = ({
     }
   };
 
+  if (!horizontal) {
+    // Vertical layout: used as the sticky sidebar on the blog detail page
+    return (
+      <nav aria-label="Table of contents" className={className}>
+        <span className="block text-[11px] font-bold tracking-[1.8px] uppercase text-slate-500">
+          In this story
+        </span>
+
+        <ol className="mt-4 border-l border-slate-200">
+          {items.map((item, index) => {
+            const isActive = activeId === item.anchor;
+            const displayNum = item.number || String(index + 1).padStart(2, "0");
+
+            return (
+              <li key={item.anchor || index} className="m-0">
+                <a
+                  href={`#${item.anchor}`}
+                  onClick={(e) => handleScrollToAnchor(e, item.anchor)}
+                  aria-current={isActive ? "true" : undefined}
+                  className={`-ml-px flex gap-3 border-l-2 py-2 pl-4 pr-1 text-[13.5px] leading-[1.45] transition-colors duration-200 ${
+                    isActive
+                      ? "border-[#2563EB] text-[#0F172A] font-semibold"
+                      : "border-transparent text-slate-500 font-medium hover:border-slate-300 hover:text-[#0F172A]"
+                  }`}
+                >
+                  <span
+                    className={`shrink-0 tabular-nums text-[12px] font-bold pt-px ${
+                      isActive ? "text-[#2563EB]" : "text-slate-400"
+                    }`}
+                  >
+                    {displayNum}
+                  </span>
+                  <span>{item.title}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+    );
+  }
+
   return (
     <nav aria-label="Table of contents" className={className}>
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 flex-wrap">
@@ -73,13 +115,7 @@ export const BlogTableOfContents: React.FC<BlogTableOfContentsProps> = ({
           IN THIS STORY
         </span>
 
-        <div
-          className={`flex ${
-            horizontal
-              ? "flex-col sm:flex-row sm:items-center flex-wrap gap-2.5 sm:gap-5"
-              : "flex-col space-y-3"
-          }`}
-        >
+        <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-2.5 sm:gap-5">
           {items.map((item, index) => {
             const isActive = activeId === item.anchor;
             const displayNum = item.number || String(index + 1).padStart(2, "0");

@@ -15,12 +15,12 @@ import { HtmlEditor } from "@/components/admin/HtmlEditor";
 import {
   ArrowLeft, Mail, X, Calendar as CalendarIcon, Clock, Users, Folder,
 } from "lucide-react";
-import { courses } from "@/data/courses";
 import { useToast } from "@/hooks/use-toast";
 import {
   inviteStudentsService,
   parseEmailList,
   isValidEmail,
+  type InviteProductOption,
   type InviteSchedule,
 } from "@/services/invite-students.service";
 
@@ -39,6 +39,9 @@ const AdminInviteStudents = () => {
   const [subject, setSubject] = useState(DEFAULT_SUBJECT);
   const [htmlMessage, setHtmlMessage] = useState(DEFAULT_MESSAGE);
   const [suggestedCourseIds, setSuggestedCourseIds] = useState<string[]>([]);
+  const [courses, setCourses] = useState<InviteProductOption[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [coursesError, setCoursesError] = useState<string | null>(null);
 
   // Single
   const [singleEmail, setSingleEmail] = useState("");
@@ -60,8 +63,23 @@ const AdminInviteStudents = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
+  const loadCourses = async () => {
+    setCoursesLoading(true);
+    setCoursesError(null);
+    try {
+      const list = await inviteStudentsService.listProducts();
+      setCourses(list);
+    } catch (err) {
+      setCourses([]);
+      setCoursesError(err instanceof Error ? err.message : "Failed to load courses.");
+    } finally {
+      setCoursesLoading(false);
+    }
+  };
+
   useEffect(() => {
     inviteStudentsService.listSchedules().then(setSchedules).catch(() => setSchedules([]));
+    void loadCourses();
   }, []);
 
   const toggleCourse = (id: string) => {
@@ -233,8 +251,13 @@ const AdminInviteStudents = () => {
                 />
               </Field>
               <CourseSelector
+                courses={courses}
+                loading={coursesLoading}
+                error={coursesError}
+                onRetry={loadCourses}
                 selected={suggestedCourseIds}
                 onToggle={toggleCourse}
+                onClear={() => setSuggestedCourseIds([])}
                 label="Suggest a Course (Optional)"
                 single
               />
@@ -255,8 +278,13 @@ const AdminInviteStudents = () => {
                 emails from a spreadsheet. Each email will be invited separately.
               </p>
               <CourseSelector
+                courses={courses}
+                loading={coursesLoading}
+                error={coursesError}
+                onRetry={loadCourses}
                 selected={suggestedCourseIds}
                 onToggle={toggleCourse}
+                onClear={() => setSuggestedCourseIds([])}
                 label="Suggest a Course (Optional)"
                 single
               />
@@ -285,7 +313,7 @@ const AdminInviteStudents = () => {
                     {csvFile ? csvFile.name : "Drop CSV file here or click to select"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    File should contain columns: Email
+                    File should contain columns: email and Excel should be .csv
                   </p>
                 </div>
                 <input
@@ -300,8 +328,13 @@ const AdminInviteStudents = () => {
                 </Button>
               </div>
               <CourseSelector
+                courses={courses}
+                loading={coursesLoading}
+                error={coursesError}
+                onRetry={loadCourses}
                 selected={suggestedCourseIds}
                 onToggle={toggleCourse}
+                onClear={() => setSuggestedCourseIds([])}
                 label="Suggest a Course (Optional)"
                 single
               />
@@ -318,6 +351,7 @@ const AdminInviteStudents = () => {
               <HtmlEditor
                 value={htmlMessage}
                 onChange={setHtmlMessage}
+                onUploadImage={(file) => inviteStudentsService.uploadPromotionalImage(file)}
                 placeholder="Write the welcome message..."
               />
               <p className="mt-1 text-xs text-muted-foreground">
@@ -440,22 +474,45 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 );
 
 const CourseSelector = ({
+  courses,
+  loading,
+  error,
+  onRetry,
   selected,
   onToggle,
+  onClear,
   label,
   single,
 }: {
+  courses: InviteProductOption[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
   selected: string[];
   onToggle: (id: string) => void;
+  onClear: () => void;
   label: string;
   single?: boolean;
 }) => {
   const value = single ? (selected[0] ?? "") : "";
   return (
-    <Field label={label}>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <label className="text-xs font-medium text-muted-foreground">{label}</label>
+        {selected.length > 0 && (
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-xs font-medium text-primary hover:underline"
+          >
+            Clear
+          </button>
+        )}
+      </div>
       {single ? (
         <Select
           value={value}
+          disabled={loading}
           onValueChange={(id) => {
             if (selected[0] === id) return;
             if (selected[0]) onToggle(selected[0]);
@@ -463,36 +520,68 @@ const CourseSelector = ({
           }}
         >
           <SelectTrigger>
-            <SelectValue placeholder="Select a course" />
+            <SelectValue
+              placeholder={
+                loading
+                  ? "Loading courses..."
+                  : error
+                    ? "Failed to load courses"
+                    : "Select a course"
+              }
+            />
           </SelectTrigger>
           <SelectContent>
-            {courses.map((c) => (
-              <SelectItem key={c.id} value={String(c.id)}>
-                {c.title}
+            {courses.length === 0 ? (
+              <SelectItem value="__empty" disabled>
+                {loading ? "Loading courses..." : "No courses available"}
               </SelectItem>
-            ))}
+            ) : (
+              courses.map((c) => (
+                <SelectItem key={c.id} value={String(c.id)}>
+                  {c.title}
+                </SelectItem>
+              ))
+            )}
           </SelectContent>
         </Select>
       ) : (
         <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
-          {courses.map((c) => {
-            const active = selected.includes(String(c.id));
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => onToggle(String(c.id))}
-                className={`w-full rounded px-2 py-1.5 text-left text-sm transition ${
-                  active ? "bg-primary/10 text-primary" : "hover:bg-muted"
-                }`}
-              >
-                {c.title}
-              </button>
-            );
-          })}
+          {loading ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">Loading courses...</p>
+          ) : courses.length === 0 ? (
+            <p className="px-2 py-1.5 text-sm text-muted-foreground">No courses available</p>
+          ) : (
+            courses.map((c) => {
+              const active = selected.includes(String(c.id));
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onToggle(String(c.id))}
+                  className={`w-full rounded px-2 py-1.5 text-left text-sm transition ${
+                    active ? "bg-primary/10 text-primary" : "hover:bg-muted"
+                  }`}
+                >
+                  {c.title}
+                </button>
+              );
+            })
+          )}
         </div>
       )}
-    </Field>
+      {error && (
+        <div className="flex items-center justify-between gap-2 text-xs text-destructive">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-medium text-primary hover:underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+    </div>
   );
 };
 

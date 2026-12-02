@@ -78,7 +78,7 @@ export const AdminSidebar = ({ isCollapsed, onToggle, onLogoutClick }: AdminSide
             <img
               src={edvanzLogo}
               alt="Edvanz"
-              className="h-[130px] w-[150px] ml-4  "
+              className="h-[130px] w-[190px] ml-4  "
             />
           )}
         </Link>

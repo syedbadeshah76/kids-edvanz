@@ -80,8 +80,8 @@ export const BlogShareButtons: React.FC<BlogShareButtonsProps> = ({
   };
 
   return (
-    <div className={`flex flex-col sm:flex-row sm:items-center gap-3 ${className}`}>
-      <span className="text-[11px] sm:text-[11.5px] font-bold tracking-[1.5px] uppercase text-slate-500 whitespace-nowrap">
+    <div className={`flex flex-col gap-3 ${className}`}>
+      <span className="text-[11px] font-bold tracking-[1.8px] uppercase text-slate-500 whitespace-nowrap">
         SHARE THIS INSIGHT
       </span>
 
@@ -91,7 +91,7 @@ export const BlogShareButtons: React.FC<BlogShareButtonsProps> = ({
           type="button"
           onClick={shareLinkedIn}
           aria-label="Share on LinkedIn"
-          className="h-8 w-8 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-[#2563EB] flex items-center justify-center transition-all duration-200"
+          className="h-9 w-9 rounded-full border border-slate-200 bg-white text-slate-600 hover:border-[#2563EB] hover:bg-[#2563EB] hover:text-white flex items-center justify-center transition-all duration-200"
         >
           <FaLinkedinIn className="h-3.5 w-3.5" />
         </button>
@@ -101,7 +101,7 @@ export const BlogShareButtons: React.FC<BlogShareButtonsProps> = ({
           type="button"
           onClick={shareTwitter}
           aria-label="Share on X"
-          className="h-8 w-8 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-[#2563EB] flex items-center justify-center transition-all duration-200"
+          className="h-9 w-9 rounded-full border border-slate-200 bg-white text-slate-600 hover:border-[#2563EB] hover:bg-[#2563EB] hover:text-white flex items-center justify-center transition-all duration-200"
         >
           <FaXTwitter className="h-3.5 w-3.5" />
         </button>
@@ -111,7 +111,7 @@ export const BlogShareButtons: React.FC<BlogShareButtonsProps> = ({
           type="button"
           onClick={shareFacebook}
           aria-label="Share on Facebook"
-          className="h-8 w-8 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-[#2563EB] flex items-center justify-center transition-all duration-200"
+          className="h-9 w-9 rounded-full border border-slate-200 bg-white text-slate-600 hover:border-[#2563EB] hover:bg-[#2563EB] hover:text-white flex items-center justify-center transition-all duration-200"
         >
           <FaFacebookF className="h-3.5 w-3.5" />
         </button>
@@ -122,7 +122,7 @@ export const BlogShareButtons: React.FC<BlogShareButtonsProps> = ({
             type="button"
             onClick={handleNativeShare}
             aria-label="Share via device"
-            className="h-8 w-8 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-[#2563EB] flex items-center justify-center transition-all duration-200"
+            className="h-9 w-9 rounded-full border border-slate-200 bg-white text-slate-600 hover:border-[#2563EB] hover:bg-[#2563EB] hover:text-white flex items-center justify-center transition-all duration-200"
           >
             <Share2 className="h-3.5 w-3.5" />
           </button>
@@ -133,10 +133,10 @@ export const BlogShareButtons: React.FC<BlogShareButtonsProps> = ({
           type="button"
           onClick={handleCopy}
           aria-label="Copy link"
-          className={`h-8 w-8 rounded-full flex items-center justify-center transition-all duration-200 ${
+          className={`h-9 w-9 rounded-full border flex items-center justify-center transition-all duration-200 ${
             copied
-              ? "bg-emerald-500 text-white"
-              : "bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-[#2563EB]"
+              ? "border-emerald-500 bg-emerald-500 text-white"
+              : "border-slate-200 bg-white text-slate-600 hover:border-[#2563EB] hover:bg-[#2563EB] hover:text-white"
           }`}
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}

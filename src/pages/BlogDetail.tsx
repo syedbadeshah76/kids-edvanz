@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, AlertCircle } from "lucide-react";
+import { ArrowLeft, AlertCircle, CalendarDays, Clock3 } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { blogsService } from "@/services/blogs.service";
 import type { BlogDetail as IBlogDetail } from "@/types/blogs.types";
@@ -91,35 +91,61 @@ export const BlogDetail: React.FC = () => {
   const { primary: titlePrimary, highlight: titleHighlight } = splitHeroTitle(blog?.title || "");
   const primaryCategory = blog?.categories?.[0]?.name || "DIGITAL LEARNING";
 
+  // Display-only helpers (no effect on data or behaviour)
+  const categoryLabel = /^uncategori[sz]ed$/i.test(primaryCategory.trim())
+    ? "Digital Learning"
+    : primaryCategory;
+  const authorInitials =
+    authorName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "E";
+  const hasToc = !!(blog?.tableOfContents && blog.tableOfContents.length > 0);
+  const hasFeaturedImage = !!blog?.featuredImage?.url;
+
   return (
     <MainLayout>
-      <div className="w-full bg-[#F8FAFC] min-h-screen text-[#0F172A]">
+      <div className="w-full bg-white min-h-screen text-[#0F172A]">
         {/* Loading Skeleton */}
         {isLoading && (
-          <div className="w-full bg-[#060C18] text-white pt-12 pb-24">
-            <div className="max-w-[1140px] mx-auto px-5 sm:px-8 animate-pulse space-y-6">
-              <div className="h-4 w-32 rounded bg-slate-800" />
-              <div className="h-16 w-3/4 rounded-2xl bg-slate-800" />
-              <div className="h-6 w-1/3 rounded bg-slate-800" />
+          <div className="w-full" aria-busy="true" aria-live="polite">
+            <div className="w-full bg-[#060C18] pt-12 pb-40">
+              <div className="max-w-[1140px] mx-auto px-5 sm:px-8 animate-pulse">
+                <div className="h-3 w-40 rounded-full bg-white/10" />
+                <div className="mt-8 h-6 w-32 rounded-full bg-white/10" />
+                <div className="mt-6 h-12 w-full max-w-[820px] rounded-xl bg-white/10" />
+                <div className="mt-3 h-12 w-2/3 max-w-[560px] rounded-xl bg-white/10" />
+                <div className="mt-8 h-4 w-1/2 max-w-[420px] rounded-full bg-white/10" />
+              </div>
+            </div>
+            <div className="max-w-[1140px] mx-auto px-5 sm:px-8 -mt-28 animate-pulse">
+              <div className="aspect-[16/8] w-full rounded-3xl bg-slate-200" />
+              <div className="mt-14 max-w-[720px] lg:ml-auto space-y-4">
+                <div className="h-4 w-full rounded-full bg-slate-100" />
+                <div className="h-4 w-11/12 rounded-full bg-slate-100" />
+                <div className="h-4 w-4/5 rounded-full bg-slate-100" />
+              </div>
             </div>
           </div>
         )}
 
         {/* Error / Not Found State */}
         {!isLoading && (error || !blog) && (
-          <div className="max-w-xl mx-auto px-4 py-24 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600 mb-4">
+          <div className="max-w-xl mx-auto px-5 py-24 sm:py-32 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-red-600 mb-6 ring-8 ring-red-50/50">
               <AlertCircle className="h-7 w-7" />
             </div>
-            <h2 className="text-2xl font-bold text-[#0F172A] mb-2">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] mb-3">
               Article Not Found
             </h2>
-            <p className="text-sm text-slate-500 mb-6">
+            <p className="text-[15px] leading-relaxed text-slate-500 mb-8">
               {error || "The requested blog post does not exist or may have been unpublished."}
             </p>
             <Link
               to="/blogs"
-              className="inline-flex items-center gap-2 rounded-full bg-[#2563EB] px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#1D4ED8] transition"
+              className="inline-flex items-center gap-2 rounded-full bg-[#2563EB] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1D4ED8] transition"
             >
               <ArrowLeft className="h-4 w-4" />
               Back to All Articles
@@ -130,171 +156,184 @@ export const BlogDetail: React.FC = () => {
         {/* Blog Detail View */}
         {!isLoading && blog && (
           <>
-            {/* 1. Dark Hero Section - Matches Approved EDVANZ Figma Hero */}
-            <header className="relative w-full bg-[#060C18] text-white pt-10 sm:pt-14 pb-24 sm:pb-32 px-5 sm:px-8 md:px-12 box-border overflow-hidden">
+            {/* 1. Hero */}
+            <header
+              className={`relative w-full overflow-hidden bg-[#060C18] text-white px-5 sm:px-8 pt-10 sm:pt-14 ${
+                hasFeaturedImage ? "pb-36 sm:pb-48 lg:pb-56" : "pb-16 sm:pb-20"
+              }`}
+            >
+              {/* Decorative background */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_80%_at_85%_0%,rgba(37,99,235,0.28),transparent_70%),radial-gradient(40%_60%_at_0%_100%,rgba(59,130,246,0.12),transparent_70%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-[0.07] bg-[linear-gradient(to_right,#fff_1px,transparent_1px),linear-gradient(to_bottom,#fff_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]"
+              />
+
               <div className="relative z-10 w-full max-w-[1140px] mx-auto">
-                {/* Breadcrumb Navigation: Home / Blogs */}
+                {/* Breadcrumb */}
                 <nav
                   aria-label="Breadcrumb"
-                  className="flex items-center gap-2 text-[12px] font-semibold tracking-[1px] text-slate-400"
+                  className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-slate-400"
                 >
-                  <Link
-                    to="/"
-                    className="hover:text-white transition-colors duration-200"
-                  >
+                  <Link to="/" className="hover:text-white transition-colors duration-200">
                     Home
                   </Link>
-                  <span className="text-slate-600 font-normal">/</span>
-                  <Link
-                    to="/blogs"
-                    className="text-slate-300 hover:text-white transition-colors duration-200"
-                  >
+                  <span className="text-slate-600" aria-hidden="true">/</span>
+                  <Link to="/blogs" className="hover:text-white transition-colors duration-200">
                     Blogs
                   </Link>
+                  <span className="text-slate-600" aria-hidden="true">/</span>
+                  <span className="text-slate-300 truncate max-w-[200px] sm:max-w-[360px]" aria-current="page">
+                    {categoryLabel}
+                  </span>
                 </nav>
 
-                {/* Main 2-Column Hero Layout: Left (Title + Badge), Right (Vertical Metadata) */}
-                <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end justify-between">
-                  {/* Left Column: Eyebrow, Giant Title, Badge */}
-                  <div className="lg:col-span-8 xl:col-span-9 flex flex-col items-start text-left">
-                    {/* Eyebrow: FEATURED INSIGHT • CATEGORY */}
-                    <div className="text-[11px] sm:text-[11.5px] font-bold tracking-[2px] uppercase text-slate-400">
-                      FEATURED INSIGHT &bull; {primaryCategory}
-                    </div>
-
-                    {/* Giant Headline with Two-tone Highlight: Primary (White) + Highlight (Blue) */}
-                    <h1 className="mt-4 text-[34px] sm:text-[48px] md:text-[60px] lg:text-[68px] leading-[1.08] tracking-[-0.03em] font-extrabold text-white max-w-[840px] text-left break-words">
-                      {titlePrimary ? (
-                        <>
-                          <span>{titlePrimary}</span>{" "}
-                          <span className="text-[#3B82F6]">{titleHighlight}</span>
-                        </>
-                      ) : (
-                        <span className="text-[#3B82F6]">{titleHighlight || blog.title}</span>
-                      )}
-                    </h1>
-
-                    {/* Sub-badge: • LEARNING WITHOUT LIMITS. */}
-                    <div className="mt-8">
-                      <span className="inline-flex items-center gap-2 border border-blue-500/35 bg-blue-950/40 text-blue-300 text-[11px] sm:text-[11.5px] font-bold tracking-[2px] uppercase px-3.5 py-1.5 rounded">
-                        <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-                        LEARNING WITHOUT LIMITS.
-                      </span>
-                    </div>
+                <div className="mt-8 sm:mt-10 max-w-[900px]">
+                  {/* Category + tagline pills */}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center rounded-full bg-[#2563EB] px-3.5 py-1 text-[11px] font-bold uppercase tracking-[1.5px] text-white">
+                      {categoryLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[1.5px] text-blue-200">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
+                      Learning without limits
+                    </span>
                   </div>
 
-                  {/* Right Column: Vertical Stacked Metadata with Horizontal Line (Figma Spec) */}
-                  <div className="lg:col-span-4 xl:col-span-3 flex flex-col items-start text-left w-full max-w-[280px]">
-                    {/* Thin Horizontal Separator Line */}
-                    <div className="w-48 sm:w-56 lg:w-full border-t border-[#3B82F6]/50 mb-5 sm:mb-6" />
+                  {/* Headline (two-tone) */}
+                  <h1 className="mt-6 text-[32px] sm:text-[44px] lg:text-[54px] leading-[1.1] tracking-[-0.025em] font-extrabold text-white break-words text-balance">
+                    {titlePrimary ? (
+                      <>
+                        <span>{titlePrimary}</span>{" "}
+                        <span className="text-[#60A5FA]">{titleHighlight}</span>
+                      </>
+                    ) : (
+                      <span className="text-[#60A5FA]">{titleHighlight || blog.title}</span>
+                    )}
+                  </h1>
 
-                    {/* Vertically Stacked Metadata */}
-                    <div className="flex flex-col items-start gap-3.5 sm:gap-4 text-left text-[14px] sm:text-[15px] font-normal text-slate-300">
-                      {/* Author Name */}
-                      <span className="text-white font-medium">{authorName}</span>
+                  {/* Excerpt / standfirst */}
+                  {blog.excerpt && (
+                    <p className="mt-6 max-w-[720px] text-[16px] sm:text-[18px] leading-[1.65] text-slate-300 line-clamp-3">
+                      {blog.excerpt}
+                    </p>
+                  )}
 
-                      {/* Blue Slash Separator */}
-                      <span className="text-[#3B82F6] font-semibold text-base select-none leading-none">/</span>
-
-                      {/* Publication Date */}
-                      {dateFormatted && (
-                        <>
-                          <span>{dateFormatted}</span>
-                          <span className="text-[#3B82F6] font-semibold text-base select-none leading-none">/</span>
-                        </>
-                      )}
-
-                      {/* Reading Time */}
-                      <span>{readingTime} min read</span>
+                  {/* Meta row */}
+                  <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 text-[14px] text-slate-400">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#3B82F6] to-[#1D4ED8] text-[13px] font-bold text-white ring-2 ring-white/10">
+                        {authorInitials}
+                      </span>
+                      <div className="leading-tight">
+                        <span className="block text-[11px] uppercase tracking-[1.2px] text-slate-500">
+                          Written by
+                        </span>
+                        <span className="block font-semibold text-white">{authorName}</span>
+                      </div>
                     </div>
+
+                    <span className="hidden sm:block h-8 w-px bg-white/10" aria-hidden="true" />
+
+                    {dateFormatted && (
+                      <span className="inline-flex items-center gap-2">
+                        <CalendarDays className="h-4 w-4 text-[#60A5FA]" aria-hidden="true" />
+                        <time dateTime={blog.date}>{dateFormatted}</time>
+                      </span>
+                    )}
+
+                    <span className="inline-flex items-center gap-2">
+                      <Clock3 className="h-4 w-4 text-[#60A5FA]" aria-hidden="true" />
+                      {readingTime} min read
+                    </span>
                   </div>
                 </div>
               </div>
             </header>
 
-            {/* 2. Elevated Main Article Card - Overlaps Dark Hero (Exact Figma Spec) */}
-            <main className="w-full px-4 sm:px-6 md:px-8 pb-16 box-border">
-              <div className="max-w-[1140px] mx-auto bg-white rounded-2xl sm:rounded-3xl shadow-xl -mt-16 sm:-mt-20 z-20 relative p-6 sm:p-10 md:p-14 border border-slate-100">
-                {/* Card Top Bar: IN THIS STORY on left, SHARE THIS INSIGHT on right */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 border-b border-slate-200">
-                  {/* "IN THIS STORY" Navigation */}
-                  {blog.tableOfContents && blog.tableOfContents.length > 0 ? (
-                    <BlogTableOfContents items={blog.tableOfContents} horizontal />
-                  ) : (
-                    <div />
-                  )}
+            {/* 2. Featured image overlapping the hero */}
+            {hasFeaturedImage && blog.featuredImage && (
+              <div className="relative z-10 px-5 sm:px-8 -mt-24 sm:-mt-36 lg:-mt-44">
+                <figure className="max-w-[1140px] mx-auto overflow-hidden rounded-2xl sm:rounded-[28px] bg-slate-100 shadow-[0_30px_60px_-20px_rgba(6,12,24,0.45)] ring-1 ring-black/5">
+                  <img
+                    src={blog.featuredImage.url}
+                    srcSet={blog.featuredImage.srcset || undefined}
+                    sizes={
+                      blog.featuredImage.srcset
+                        ? blog.featuredImage.sizes || "(min-width: 1140px) 1028px, 100vw"
+                        : undefined
+                    }
+                    width={blog.featuredImage.width || undefined}
+                    height={blog.featuredImage.height || undefined}
+                    loading="eager"
+                    decoding="async"
+                    {...({ fetchpriority: "high" } as React.ImgHTMLAttributes<HTMLImageElement>)}
+                    alt={blog.featuredImage.alt || blog.title}
+                    className="block w-full aspect-[16/9] lg:aspect-[16/9] object-cover object-center"
+                  />
+                </figure>
+              </div>
+            )}
 
-                  {/* "SHARE THIS INSIGHT" Controls */}
-                  <div className="flex-shrink-0">
-                    <BlogShareButtons title={blog.title} url={blog.url} />
-                  </div>
-                </div>
+            {/* 3. Article body with sticky sidebar */}
+            <main className="w-full px-5 sm:px-8 pt-12 sm:pt-16 pb-16 sm:pb-20">
+              <div
+                className={`max-w-[1140px] mx-auto ${
+                  hasToc
+                    ? "lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-14 xl:gap-20"
+                    : ""
+                }`}
+              >
+                {/* Sidebar: Table of contents + share (sticky on desktop) */}
+                {hasToc && (
+                  <aside className="mb-10 lg:mb-0">
+                    <div className="lg:sticky lg:top-28 space-y-8">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 lg:border-0 lg:bg-transparent lg:p-0">
+                        <BlogTableOfContents items={blog.tableOfContents} horizontal={false} />
+                      </div>
 
-                {/* Featured Image Visual (if available) */}
-                {blog.featuredImage?.url && (
-                  <div className="my-8 rounded-2xl overflow-hidden border border-slate-100 shadow-sm max-h-[500px]">
-                    <img
-                      src={blog.featuredImage.url}
-                      srcSet={blog.featuredImage.srcset || undefined}
-                      sizes={
-                        blog.featuredImage.srcset
-                          ? blog.featuredImage.sizes || "(min-width: 1140px) 1028px, 100vw"
-                          : undefined
-                      }
-                      width={blog.featuredImage.width || undefined}
-                      height={blog.featuredImage.height || undefined}
-                      loading="eager"
-                      decoding="async"
-                      {...({ fetchpriority: "high" } as React.ImgHTMLAttributes<HTMLImageElement>)}
-                      alt={blog.featuredImage.alt || blog.title}
-                      className="w-full h-full max-h-[500px] object-cover object-center"
+                      <div className="hidden lg:block border-t border-slate-200 pt-8">
+                        <BlogShareButtons title={blog.title} url={blog.url} />
+                      </div>
+                    </div>
+                  </aside>
+                )}
+
+                <div className={`min-w-0 ${hasToc ? "" : "max-w-[760px] mx-auto"}`}>
+                  {/* Article Content */}
+                  <article className="max-w-[740px]">
+                    <BlogContentRenderer content={blog.content} />
+                  </article>
+
+                  {/* Footer: back link + share */}
+                  <div className="mt-14 max-w-[740px] flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-6 border-t border-slate-200 pt-8">
+                    <Link
+                      to="/blogs"
+                      className="inline-flex items-center gap-2 text-[13px] font-bold uppercase tracking-[1.2px] text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                      <span>Back to all insights</span>
+                    </Link>
+
+                    <BlogShareButtons
+                      title={blog.title}
+                      url={blog.url}
+                      className="sm:flex-row sm:items-center"
                     />
                   </div>
-                )}
-
-                {/* Lead Quote Callout Box (Figma Spec) */}
-                {blog.excerpt && (
-                  <div className="my-8 border-l-4 border-[#2563EB] bg-[#F0F5FF] p-6 sm:p-8 rounded-r-xl">
-                    <p className="text-[17px] sm:text-[19px] leading-[1.6] font-semibold text-[#0F172A]">
-                      {blog.excerpt}
-                    </p>
-                  </div>
-                )}
-
-                {/* Article Content with Numbered Headings (01, 02...) */}
-                <article className="mt-8">
-                  <BlogContentRenderer content={blog.content} />
-                </article>
-
-                {/* Card Footer: Back to all insights on left, EDVANZ / INSIGHTS on right */}
-                <div className="mt-12 pt-6 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-[1px]">
-                  <Link
-                    to="/blogs"
-                    className="inline-flex items-center gap-1.5 text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
-                  >
-                    <span>BACK TO ALL INSIGHTS</span>
-                    <svg
-                      className="w-3.5 h-3.5"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <path d="M4.5 11.5L11.5 4.5M11.5 4.5H6.5M11.5 4.5V9.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </Link>
-
-                  <span className="text-slate-400">EDVANZ / INSIGHTS</span>
                 </div>
+              </div>
 
-                {/* Blue Discovery Banner inside/below Article Card (Exact Figma Spec) */}
-                <div className="mt-12">
-                  <BlogCTASection variant="blue" />
-                </div>
+              {/* CTA banner */}
+              <div className="max-w-[1140px] mx-auto mt-16 sm:mt-20">
+                <BlogCTASection variant="blue" />
               </div>
             </main>
 
-            {/* 3. Related Insights & Stories ("Keep Exploring") */}
+            {/* 4. Related Insights & Stories */}
             {blog.relatedBlogs && blog.relatedBlogs.length > 0 && (
               <BlogRelatedSection relatedBlogs={blog.relatedBlogs} />
             )}

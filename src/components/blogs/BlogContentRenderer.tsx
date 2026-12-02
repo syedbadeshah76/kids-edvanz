@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import type { BlogContent } from "@/types/blogs.types";
 import { sanitizeBlogHtml, cleanHeadingTitle } from "./blog-utils";
+import "./blog-content.css";
 
 interface BlogContentRendererProps {
   content?: BlogContent | string;
@@ -8,10 +9,13 @@ interface BlogContentRendererProps {
 }
 
 /**
- * Enhances sanitized raw HTML from WordPress to match the approved EDVANZ Figma design:
+ * Enhances sanitized raw HTML from WordPress to match the EDVANZ design:
  * - Numbered section headings in Edvanz Royal Blue (01, 02, etc.)
  * - Subtle divider lines between major sections
  * - Exact heading IDs matching table of contents anchors
+ * - Bold-only paragraphs marked as lead-ins so they can be styled as sub-headings
+ *
+ * All visual styling lives in ./blog-content.css (scoped to `.blog-content`).
  */
 function enhanceHtmlWithFigmaStyling(rawHtml: string): string {
   if (!rawHtml) return "";
@@ -21,7 +25,7 @@ function enhanceHtmlWithFigmaStyling(rawHtml: string): string {
   // Match <h2> and <h3> tags
   const headingRegex = /<(h[23])(\s+[^>]*)?>(.*?)<\/\1>/gis;
 
-  return sanitized.replace(headingRegex, (match, tag, attrs = "", innerContent) => {
+  const withHeadings = sanitized.replace(headingRegex, (match, tag, attrs = "", innerContent) => {
     const plainText = innerContent.replace(/<[^>]+>/g, " ").trim();
     if (!plainText) return match;
 
@@ -35,11 +39,18 @@ function enhanceHtmlWithFigmaStyling(rawHtml: string): string {
 
     const isFirst = headingCount === 1;
     const dividerHtml = !isFirst
-      ? '<div class="w-full border-t border-slate-200/80 my-10 sm:my-14"></div>'
+      ? '<div class="blog-section-divider" aria-hidden="true"></div>'
       : "";
 
-    return `${dividerHtml}<div id="${existingId}" class="flex items-start sm:items-baseline gap-3.5 sm:gap-5 mt-8 sm:mt-12 mb-5 scroll-mt-28 text-left group"><span class="text-[32px] sm:text-[38px] lg:text-[44px] font-extrabold text-[#2563EB] leading-none shrink-0 tracking-tight">${sectionNumber}</span><${tag} class="text-[22px] sm:text-[26px] lg:text-[28px] font-bold text-[#0F172A] leading-[1.25] tracking-tight">${cleanTitle}</${tag}></div>`;
+    return `${dividerHtml}<div id="${existingId}" class="blog-section-heading"><span class="blog-section-number" aria-hidden="true">${sectionNumber}</span><${tag}>${cleanTitle}</${tag}></div>`;
   });
+
+  // Presentation only: paragraphs whose entire content is bold text
+  // (e.g. "<p><strong>The Vision Behind Edvanz</strong>&nbsp;</p>") get a marker attribute.
+  return withHeadings.replace(
+    /<p(\s[^>]*)?>\s*<(strong|b)>([^<]+)<\/\2>(?:\s|&nbsp;|\u00a0)*<\/p>/gi,
+    (_match, attrs = "", tag, text) => `<p${attrs} data-lead-in="true"><${tag}>${text}</${tag}></p>`
+  );
 }
 
 export const BlogContentRenderer: React.FC<BlogContentRendererProps> = ({
@@ -62,15 +73,7 @@ export const BlogContentRenderer: React.FC<BlogContentRendererProps> = ({
 
   return (
     <div
-      className={`blog-content-prose prose prose-slate lg:prose-lg max-w-none 
-        prose-p:text-[#334155] prose-p:text-[16px] sm:prose-p:text-[17px] prose-p:leading-[1.75] prose-p:mb-6
-        prose-a:text-[#2563EB] prose-a:font-semibold prose-a:underline hover:prose-a:text-[#1D4ED8]
-        prose-strong:text-[#0F172A] prose-strong:font-bold
-        prose-ul:my-6 prose-ol:my-6 prose-li:my-2 prose-li:text-[#334155] prose-li:text-[16px]
-        prose-img:rounded-2xl prose-img:shadow-md prose-img:my-8 prose-img:w-full
-        prose-figure:my-8 prose-figcaption:text-center prose-figcaption:text-xs prose-figcaption:text-slate-500
-        prose-blockquote:border-l-4 prose-blockquote:border-[#2563EB] prose-blockquote:bg-[#F0F5FF] prose-blockquote:py-5 prose-blockquote:px-6 prose-blockquote:rounded-r-xl prose-blockquote:text-[#0F172A] prose-blockquote:font-medium prose-blockquote:not-italic
-        ${className}`}
+      className={`blog-content ${className}`}
       dangerouslySetInnerHTML={{ __html: processedHtml }}
     />
   );
