@@ -26,9 +26,17 @@ if (!Object.hasOwn) {
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import { initPwaInstallCapture } from "./lib/pwa-install";
+import { registerPwaServiceWorker } from "./lib/pwa-register";
+
+// PWA: capture the browser's install prompt as early as possible
+initPwaInstallCapture();
 
 // Mount application
 const rootElement = document.getElementById("root");
 if (rootElement) {
   createRoot(rootElement).render(<App />);
 }
+
+// PWA: register service worker (no-op in `vite dev`)
+registerPwaServiceWorker();

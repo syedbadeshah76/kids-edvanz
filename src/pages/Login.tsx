@@ -13,6 +13,7 @@ import { useCart } from "@/contexts/CartContext";
 import { useToast } from "@/hooks/use-toast";
 import { PendingApprovalModal } from "@/components/auth/PendingApprovalModal";
 import { RejectedInstructorModal } from "@/components/auth/RejectedInstructorModal";
+import { InstallAppButton } from "@/components/pwa/InstallAppButton";
 import {
   getApiError,
   isInstructorPendingApproval,
@@ -732,6 +733,9 @@ const Login = ({ isModal = false, onClose, onSwitchToSignup }: LoginProps) => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* PWA: "Install Edvanz app" (renders nothing if already installed / unsupported) */}
+      <InstallAppButton />
     </div>
   );
 
