@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { courses } from "@/data/courses";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { meetingService } from "@/services/meeting.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { coursesService, type CourseProgress } from "@/services/courses.service";
 import { certificatesService } from "@/services/certificates.service";
@@ -20,10 +20,27 @@ import {
   Clock,
   Award,
   TrendingUp,
-  ChevronLeft,
-  ChevronRight,
   Link2,
+  MonitorPlay,
+  Loader2,
+  Check,
 } from "lucide-react";
+
+const DEFAULT_LIVE_THUMBNAIL =
+  "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=400&h=250&fit=crop";
+
+interface StudentUpcomingLiveClass {
+  id: string;
+  liveCourseId?: string;
+  title: string;
+  courseTitle?: string;
+  instructorName: string;
+  thumbnailUrl?: string;
+  scheduledAt?: string;
+  durationMinutes?: number;
+  status: string;
+  joinUrl?: string;
+}
 
 const getEnrollmentCourseId = (enrollment: Enrollment) =>
   String(enrollment.courseId || enrollment.course?.id || "");
@@ -65,7 +82,12 @@ const StatCard = ({
 const DashboardHome = () => {
   const { user } = useAuth();
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [meetings, setMeetings] = useState<any[]>([]);
+  const [upcomingLiveClasses, setUpcomingLiveClasses] = useState<StudentUpcomingLiveClass[]>([]);
+  const [liveClassesLoading, setLiveClassesLoading] = useState(true);
+  const [liveCourseThumbnails, setLiveCourseThumbnails] = useState<Record<string, string>>({});
+  const [joiningClassId, setJoiningClassId] = useState<string | null>(null);
+  const [copyingClassId, setCopyingClassId] = useState<string | null>(null);
+  const [copiedClassId, setCopiedClassId] = useState<string | null>(null);
   const [unlockedCertificatesCount, setUnlockedCertificatesCount] = useState(0);
   const [studentDemoClasses, setStudentDemoClasses] = useState<DemoClassItem[]>(() => {
     try {
@@ -100,20 +122,37 @@ const DashboardHome = () => {
           enrollmentService.getMyEnrollments(),
           liveClassService.getStudentLiveCourses(0, 100).catch(() => null),
         ]);
-        if (!res.success) return;
 
-        // Collect all live course IDs so enrolled live courses are never shown in Recorded Courses
+        // Collect all live course IDs & thumbnails so live classes have course thumbnails
+        // and enrolled live courses are never shown in Recorded Courses
         const liveCourseIds = new Set<string>();
+        const thumbMap: Record<string, string> = {};
         if (liveRes) {
           const payload = liveRes.data ?? liveRes;
           const rawList = payload?.courses?.content ?? payload?.content ?? (Array.isArray(payload) ? payload : []);
           if (Array.isArray(rawList)) {
             rawList.forEach((item: any) => {
               const id = String(item.liveCourseId || item.id || item.courseId || "");
-              if (id) liveCourseIds.add(id);
+              if (id) {
+                liveCourseIds.add(id);
+                const thumb =
+                  item.thumbnailUrl ||
+                  item.thumbnail ||
+                  item.courseThumbnail ||
+                  item.imageUrl ||
+                  item.course?.thumbnailUrl ||
+                  item.course?.thumbnail;
+                if (thumb && typeof thumb === "string") {
+                  thumbMap[id] = thumb;
+                }
+              }
             });
           }
         }
+        if (!cancelled && Object.keys(thumbMap).length > 0) {
+          setLiveCourseThumbnails(thumbMap);
+        }
+        if (!res.success) return;
 
         const list = (res.data ?? []).filter((e: any) => {
           const c = e.course;
@@ -196,23 +235,172 @@ const DashboardHome = () => {
       setUnlockedCertificatesCount(certsList.length);
     }).catch(() => {});
 
-    meetingService.getUpcomingLiveClasses().then((r) => {
-      if (r.success) {
-        const sorted = r.data
-          .filter((m) => new Date(`${m.date}T${m.startTime}:00`) >= new Date())
-          .sort(
-            (a, b) =>
-              new Date(`${a.date}T${a.startTime}:00`).getTime() -
-              new Date(`${b.date}T${b.startTime}:00`).getTime(),
-          );
-        if (!cancelled) setMeetings(sorted);
+    const loadStudentLiveClasses = async () => {
+      setLiveClassesLoading(true);
+      try {
+        const res = await liveClassService.getStudentLiveClasses();
+        if (cancelled) return;
+        const rawList: any[] = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.liveClasses)
+          ? res.liveClasses
+          : Array.isArray(res?.liveClasses?.content)
+          ? res.liveClasses.content
+          : Array.isArray(res?.content)
+          ? res.content
+          : Array.isArray(res?.classes)
+          ? res.classes
+          : Array.isArray(res?.items)
+          ? res.items
+          : [];
+
+        const mapped: StudentUpcomingLiveClass[] = rawList
+          .filter((item: any) => {
+            const st = String(item?.status || "").trim().toUpperCase();
+            return st !== "COMPLETED" && st !== "CANCELLED" && st !== "REJECTED";
+          })
+          .map((item: any, idx: number) => ({
+            id: String(item.id || item.liveClassId || idx),
+            liveCourseId: item.liveCourseId || item.courseId || item.course?.id,
+            title: item.title || item.courseTitle || "Live Class Session",
+            courseTitle: item.courseTitle || item.course?.title,
+            instructorName:
+              item.instructorName ||
+              item.hostInstructorName ||
+              item.instructor?.name ||
+              "Instructor",
+            thumbnailUrl:
+              item.thumbnailUrl ||
+              item.courseThumbnail ||
+              item.thumbnail ||
+              item.imageUrl ||
+              item.course?.thumbnailUrl ||
+              item.course?.thumbnail,
+            scheduledAt:
+              item.scheduledAt ||
+              item.scheduledStartAt ||
+              (item.date && item.startTime ? `${item.date}T${item.startTime}:00` : undefined),
+            durationMinutes: item.durationMinutes ?? item.duration,
+            status: String(item.status || "SCHEDULED").trim().toUpperCase(),
+            joinUrl: item.joinUrl || item.meetingUrl,
+          }))
+          .sort((a, b) => {
+            const aLive = a.status === "LIVE" || a.status === "LIVE_NOW" ? 0 : 1;
+            const bLive = b.status === "LIVE" || b.status === "LIVE_NOW" ? 0 : 1;
+            if (aLive !== bLive) return aLive - bLive;
+            const aTime = a.scheduledAt ? new Date(a.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER;
+            const bTime = b.scheduledAt ? new Date(b.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER;
+            return aTime - bTime;
+          });
+
+        setUpcomingLiveClasses(mapped);
+      } catch (err) {
+        console.error("Failed to load student live classes:", err);
+        if (!cancelled) setUpcomingLiveClasses([]);
+      } finally {
+        if (!cancelled) setLiveClassesLoading(false);
       }
-    });
+    };
+
+    void loadStudentLiveClasses();
 
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const formatLiveSessionBadge = (item: StudentUpcomingLiveClass): string => {
+    if (item.status === "LIVE" || item.status === "LIVE_NOW") {
+      return "Live Now";
+    }
+    if (!item.scheduledAt) return "Scheduled";
+    const d = new Date(item.scheduledAt);
+    if (isNaN(d.getTime())) return "Scheduled";
+
+    const timeStr = d
+      .toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: d.getMinutes() === 0 ? undefined : "2-digit",
+        hour12: true,
+      })
+      .replace(" ", "");
+
+    const now = new Date();
+    const isToday =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+
+    if (isToday) {
+      return `Live at ${timeStr}`;
+    }
+    const datePart = d.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    });
+    return `${datePart} • ${timeStr}`;
+  };
+
+  const resolveJoinUrl = async (item: StudentUpcomingLiveClass): Promise<string> => {
+    const res = await liveClassService.joinLiveClass(item.id);
+    const url =
+      typeof res === "string"
+        ? res
+        : res?.joinUrl || res?.meetingUrl || res?.url || res?.startUrl || item.joinUrl || "";
+    return url;
+  };
+
+  const handleCopyLiveClassLink = async (item: StudentUpcomingLiveClass) => {
+    if (!item?.id || copyingClassId) return;
+    setCopyingClassId(item.id);
+    try {
+      const url = item.joinUrl || (await resolveJoinUrl(item));
+      if (!url) {
+        toast.error("Meeting link is not available yet.");
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopiedClassId(item.id);
+      toast.success("Live class link copied to clipboard");
+      setTimeout(() => {
+        setCopiedClassId((prev) => (prev === item.id ? null : prev));
+      }, 2000);
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        "Unable to copy meeting link right now.";
+      toast.error(msg);
+    } finally {
+      setCopyingClassId(null);
+    }
+  };
+
+  const handleJoinLiveClass = async (item: StudentUpcomingLiveClass) => {
+    if (!item?.id || joiningClassId) return;
+    setJoiningClassId(item.id);
+    try {
+      const url = await resolveJoinUrl(item);
+      if (!url) {
+        toast.error("Join link is not available yet for this live class.");
+        return;
+      }
+      const opened = window.open(url, "_blank", "noopener,noreferrer");
+      if (!opened) {
+        toast.error("Popup blocked. Please allow popups for this site to join.");
+      }
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        "Unable to join this live class right now.";
+      toast.error(msg);
+    } finally {
+      setJoiningClassId(null);
+    }
+  };
 
   const stats = useMemo(() => {
     const enrolled = enrollments.length;
@@ -337,29 +525,115 @@ const DashboardHome = () => {
           ariaLabel="Upcoming live sessions"
           title="Upcoming Live Session"
         >
-          {meetings.length === 0 ? (
+          {liveClassesLoading ? (
+            [0, 1, 2].map((skeletonIdx) => (
+              <div
+                key={skeletonIdx}
+                className="snap-start shrink-0 w-[280px] sm:w-[325px] bg-card rounded-2xl border border-border p-3 space-y-3 animate-pulse"
+              >
+                <div className="w-full aspect-[16/9] rounded-xl bg-muted" />
+                <div className="h-4 bg-muted rounded w-4/5" />
+                <div className="h-3 bg-muted rounded w-2/3" />
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <div className="h-9 bg-muted rounded-lg" />
+                  <div className="h-9 bg-muted rounded-lg" />
+                </div>
+              </div>
+            ))
+          ) : upcomingLiveClasses.length === 0 ? (
             <div className="text-sm text-muted-foreground py-6">
               No upcoming live classes.
             </div>
           ) : (
-            meetings.map((m) => (
-              <div
-                key={m.id}
-                className="snap-start shrink-0 w-[280px] sm:w-[320px] bg-card rounded-2xl border border-border overflow-hidden"
-              >
-                <div className="p-3 space-y-2">
-                  <h3 className="text-sm font-semibold text-card-foreground line-clamp-2">
-                    {m.title}
+            upcomingLiveClasses.map((lc) => {
+              const thumbSrc =
+                lc.thumbnailUrl ||
+                (lc.liveCourseId ? liveCourseThumbnails[lc.liveCourseId] : undefined) ||
+                DEFAULT_LIVE_THUMBNAIL;
+              const isLiveNow = lc.status === "LIVE" || lc.status === "LIVE_NOW";
+              const isJoining = joiningClassId === lc.id;
+              const isCopying = copyingClassId === lc.id;
+              const isCopied = copiedClassId === lc.id;
+
+              return (
+                <div
+                  key={lc.id}
+                  className="snap-start shrink-0 w-[280px] sm:w-[325px] bg-card rounded-2xl border border-border shadow-sm p-3 flex flex-col"
+                >
+                  <div className="w-full aspect-[16/9] rounded-xl overflow-hidden bg-muted mb-3">
+                    <img
+                      src={thumbSrc}
+                      alt={lc.title}
+                      onError={(ev) => {
+                        (ev.target as HTMLImageElement).src = DEFAULT_LIVE_THUMBNAIL;
+                      }}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <h3 className="text-sm font-semibold text-card-foreground line-clamp-2 min-h-[2.5rem] mb-2">
+                    {lc.title}
                   </h3>
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span className="truncate">{m.instructorName}</span>
-                    <span className="shrink-0 px-2 py-0.5 rounded-md bg-primary/10 text-primary font-medium">
-                      Live at {m.startTime}
+                  <div className="flex items-center justify-between gap-2 mb-3.5">
+                    <span className="text-xs text-muted-foreground truncate">
+                      {lc.instructorName}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1 rounded-md text-[11px] font-medium ${
+                        isLiveNow
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-primary/10 text-primary"
+                      }`}
+                    >
+                      <MonitorPlay className="h-3 w-3 shrink-0" />
+                      <span>{formatLiveSessionBadge(lc)}</span>
                     </span>
                   </div>
+                  <div className="grid grid-cols-2 gap-2.5 mt-auto">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isCopying}
+                      onClick={() => void handleCopyLiveClassLink(lc)}
+                      className="h-9 text-xs font-medium text-primary border-border hover:bg-primary/5 hover:text-primary rounded-lg"
+                    >
+                      {isCopying ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                          Copying...
+                        </>
+                      ) : isCopied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 mr-1.5" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="h-3.5 w-3.5 mr-1.5" />
+                          Copy Link
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isJoining}
+                      onClick={() => void handleJoinLiveClass(lc)}
+                      className="h-9 text-xs font-medium rounded-lg"
+                    >
+                      {isJoining ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                          Joining...
+                        </>
+                      ) : (
+                        "Join Now"
+                      )}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </HScroll>
       </section>

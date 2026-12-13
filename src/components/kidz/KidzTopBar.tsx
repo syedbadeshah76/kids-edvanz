@@ -198,11 +198,11 @@ export function KidzTopBar() {
     };
 
     const loadXp = () => {
-      achievementsService
-        .getStudentAchievements()
+      kidzCoursesService
+        .getStudentXpSummary(user?.id)
         .then((res) => {
-          if (isMounted && res?.totalXp != null) {
-            setXp(res.totalXp);
+          if (isMounted) {
+            setXp(res?.totalEarnedXp ?? 0);
           }
         })
         .catch(() => {});
@@ -212,11 +212,13 @@ export function KidzTopBar() {
     loadXp();
 
     window.addEventListener("kidz_streak_update", loadStreak);
+    window.addEventListener("kidz_xp_update", loadXp);
     return () => {
       isMounted = false;
       window.removeEventListener("kidz_streak_update", loadStreak);
+      window.removeEventListener("kidz_xp_update", loadXp);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?.id]);
 
   const currentStudentName =
     user?.displayName || user?.firstName || authProfile?.firstName || profile.name;
@@ -573,10 +575,10 @@ export function KidzTopBar() {
         {/* XP Points Pill */}
         <div
           className="hidden sm:flex items-center gap-1.5 rounded-full bg-sky-100/90 px-3 py-1.5 text-xs font-bold text-sky-700 select-none"
-          title={`Total Learning XP: ${xp != null ? xp.toLocaleString() : 4820}`}
+          title={`Total Learning XP: ${(xp ?? 0).toLocaleString()}`}
         >
           <Zap className="size-4 text-sky-600 fill-sky-300" />
-          <span className="font-extrabold">{xp != null ? xp.toLocaleString() : "4820"}</span>
+          <span className="font-extrabold">{(xp ?? 0).toLocaleString()}</span>
         </div>
 
         {/* Notifications Dropdown */}

@@ -118,13 +118,28 @@ export function parseDemoDate(dateVal: any): number | null {
   return null;
 }
 
+export function getDefaultTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz === "Asia/Calcutta") return "Asia/Kolkata";
+    if (tz && tz.trim()) return tz.trim();
+  } catch {
+    /* ignore */
+  }
+  return "Asia/Kolkata";
+}
+
 export const demoClassService = {
   /**
    * Instructor: Create Demo Live Class
    * POST /api/demo-classes
    */
   async createDemoClass(data: CreateDemoClassReq): Promise<DemoClassItem> {
-    const res = await apiClient.post<any>(BASE, data);
+    const payload: CreateDemoClassReq = {
+      ...data,
+      timezone: data.timezone?.trim() || getDefaultTimezone(),
+    };
+    const res = await apiClient.post<any>(BASE, payload);
     return unwrap<DemoClassItem>(res);
   },
 

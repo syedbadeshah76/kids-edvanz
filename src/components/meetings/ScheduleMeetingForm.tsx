@@ -141,6 +141,7 @@ export const ScheduleMeetingForm = () => {
         title: values.title,
         description: values.description,
         provider: "ZOOM",
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         scheduledAt,
       }).catch(async () => {
         // Fallback to meetingService if server endpoint responds differently

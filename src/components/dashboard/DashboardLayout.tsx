@@ -123,10 +123,8 @@ export const DashboardLayout = () => {
             </div> */}
 
             <div className="flex items-center gap-1 sm:gap-3">
-              <div className="hidden sm:block">
-                <ProfileCourseSearch />
-              </div>
-              <div className="flex items-center gap-2 md:gap-4">
+              <ProfileCourseSearch />
+              <div className="flex items-center gap-1 sm:gap-2 md:gap-4">
                 {user?.role === "student" && (
                   <Button
                     variant="ghost"

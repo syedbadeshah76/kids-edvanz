@@ -12,6 +12,8 @@ import {
   Palette,
   Trophy,
   Video,
+  Zap,
+  Play,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -19,10 +21,12 @@ import heroBooksImg from "@/assets/kidz/hero-books-stack.jpg";
 import pandaAvatar from "@/assets/kidz/panda-avatar.jpg";
 import { CourseCard } from "@/components/kidz/KidzCourseCard";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import type { Course } from "@/data/kidz/portal";
 import { useAuth } from "@/contexts/kidz/KidzAuthContext";
 import { useStudentCourses } from "@/hooks/kidz/useStudentCourses";
 import { useAppState } from "@/lib/kidz/kidz-app-state";
+import { coursesService as kidzCoursesService, type StudentCourseXpDTO } from "@/services/kidz/courses.service";
 import { liveClassService } from "@/services/kidz/liveClassService";
 import type { LiveClassDTO } from "@/types/kidz/api.types";
 import { useDocumentMeta } from "@/lib/kidz/kidz-meta";
@@ -131,6 +135,7 @@ export function DashboardPage() {
   const { enrolledCourses, catalog } = useStudentCourses();
   const { getCourseProgress } = useAppState();
   const [liveSessions, setLiveSessions] = useState<LiveClassDTO[]>([]);
+  const [recentCourseXp, setRecentCourseXp] = useState<StudentCourseXpDTO | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -230,6 +235,28 @@ export function DashboardPage() {
     (c) => (c.progress ?? 0) < 100,
   ).length;
 
+  const recentCourse = displayedContinueLearning[0] || null;
+  const recentCourseId = recentCourse?.id;
+
+  useEffect(() => {
+    if (!recentCourseId) {
+      setRecentCourseXp(null);
+      return;
+    }
+    let isMounted = true;
+    kidzCoursesService
+      .getStudentCourseXp(recentCourseId, user?.id)
+      .then((xpData) => {
+        if (isMounted) setRecentCourseXp(xpData);
+      })
+      .catch(() => {
+        if (isMounted) setRecentCourseXp(null);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [recentCourseId, user?.id]);
+
   // Map real popular catalog courses (strictly KIDS sector)
   const displayedCatalog: Course[] = catalog
     .filter((c) => (c.learningSector || "").toUpperCase() === "KIDS" && c.isPublished !== false)
@@ -296,11 +323,59 @@ export function DashboardPage() {
           </div>
 
           <div className="flex justify-center">
-            <img
-              src={heroBooksImg}
-              alt="Colorful stack of 3D books"
-              className="w-full max-w-xs rounded-2xl drop-shadow-2xl object-cover"
-            />
+            {recentCourse ? (
+              <div className="w-full max-w-sm rounded-2xl border border-white/25 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-sm">
+                <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-slate-100">
+                  <img
+                    src={recentCourse.thumbnailUrl || heroBooksImg}
+                    alt={recentCourse.title}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = heroBooksImg;
+                    }}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm">
+                    <Zap className="size-3.5 fill-amber-300 text-amber-300" />
+                    <span>{recentCourseXp?.earnedXp ?? 0} XP</span>
+                  </div>
+                </div>
+                <div className="mt-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600">
+                      Recent Course
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {recentCourse.progress ?? 0}% Complete
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-black text-slate-900 line-clamp-1">
+                    {recentCourseXp?.courseName || recentCourse.title}
+                  </h3>
+                  <Progress value={recentCourse.progress ?? 0} className="h-1.5" />
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Lesson XP: {recentCourseXp?.lessonXp ?? 0} · Module XP: {recentCourseXp?.moduleXp ?? 0}
+                    </span>
+                    <Button
+                      asChild
+                      size="sm"
+                      className="h-8 rounded-full bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700"
+                    >
+                      <Link to={`/kidz/courses/${recentCourse.id}/learn`}>
+                        <Play className="mr-1 size-3 fill-white" />
+                        Resume
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <img
+                src={heroBooksImg}
+                alt="Colorful stack of 3D books"
+                className="w-full max-w-xs rounded-2xl drop-shadow-2xl object-cover"
+              />
+            )}
           </div>
         </div>
       </section>

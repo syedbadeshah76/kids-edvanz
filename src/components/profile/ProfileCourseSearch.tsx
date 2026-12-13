@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { Search, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { searchService } from "@/services/search.service";
 import type { Course } from "@/types/api.types";
 
@@ -12,9 +13,11 @@ export const ProfileCourseSearch = () => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Course[]>([]);
   const [open, setOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const mobileInputRef = useRef<HTMLInputElement>(null);
 
   // Sync input value with URL when on /dashboard/search
   useEffect(() => {
@@ -24,7 +27,10 @@ export const ProfileCourseSearch = () => {
   }, [location.pathname, searchParams]);
 
   useEffect(() => {
-    if (!open || query.trim().length === 0) {
+    if (!open && !mobileOpen) {
+      return;
+    }
+    if (query.trim().length === 0) {
       setResults([]);
       return;
     }
@@ -46,12 +52,13 @@ export const ProfileCourseSearch = () => {
     }, 250);
 
     return () => clearTimeout(t);
-  }, [query, open]);
+  }, [query, open, mobileOpen]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (!containerRef.current?.contains(e.target as Node)) {
         setOpen(false);
+        setMobileOpen(false);
       }
     };
 
@@ -64,6 +71,7 @@ export const ProfileCourseSearch = () => {
 
   const goToCourse = (id: string) => {
     setOpen(false);
+    setMobileOpen(false);
     navigate(`/courses/${id}`);
   };
 
@@ -71,6 +79,7 @@ export const ProfileCourseSearch = () => {
     if (e) e.preventDefault();
     const q = query.trim();
     setOpen(false);
+    setMobileOpen(false);
     navigate(`/dashboard/search${q ? `?q=${encodeURIComponent(q)}` : ""}`);
   };
 
@@ -90,13 +99,111 @@ export const ProfileCourseSearch = () => {
   return (
     <div
       ref={containerRef}
-      className="relative hidden lg:block"
+      className="relative"
     >
-      {/* Figma Search Bar */}
+      {/* Mobile / Tablet Search Icon Button */}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={() => {
+          setMobileOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setTimeout(() => mobileInputRef.current?.focus(), 50);
+            }
+            return next;
+          });
+        }}
+        className="lg:hidden"
+        aria-label="Search courses"
+      >
+        <Search className="h-5 w-5" />
+      </Button>
+
+      {/* Mobile / Tablet Search Dropdown */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-x-3 top-[4.25rem] z-50 bg-background border border-border rounded-xl shadow-xl p-3 space-y-2">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex items-center h-11 rounded-lg border border-[#E2E2E2] bg-[#F9F9F9] px-3 gap-2 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20"
+          >
+            <Search className="h-4 w-4 text-[#9CA3AF] shrink-0" />
+            <input
+              ref={mobileInputRef}
+              type="text"
+              value={query}
+              placeholder="Search from courses..."
+              aria-label="Search courses"
+              onKeyDown={handleKeyDown}
+              onChange={(e) => setQuery(e.target.value)}
+              className="flex-1 min-w-0 bg-transparent outline-none border-none text-sm text-[#111827] placeholder:text-[#9CA3AF]"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="p-1 text-[#9CA3AF] hover:text-[#111827] shrink-0"
+                aria-label="Clear search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                className="p-1 text-[#9CA3AF] hover:text-[#111827] shrink-0"
+                aria-label="Close search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </form>
+
+          {query.trim().length > 0 && (
+            <div className="max-h-72 overflow-y-auto divide-y divide-border rounded-lg border border-border bg-white">
+              {loading ? (
+                <div className="p-4 text-sm text-center text-muted-foreground">
+                  Searching...
+                </div>
+              ) : results.length === 0 ? (
+                <div className="p-4 text-sm text-center text-muted-foreground">
+                  No courses found
+                </div>
+              ) : (
+                results.map((course) => (
+                  <button
+                    key={course.id}
+                    type="button"
+                    onClick={() => goToCourse(course.id)}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-accent transition-colors text-left"
+                  >
+                    <img
+                      src={course.thumbnail}
+                      alt=""
+                      className="w-12 h-9 rounded object-cover shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{course.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {typeof course.category === "object"
+                          ? course.category.name
+                          : course.category}
+                      </p>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Desktop Figma Search Bar */}
       <form
         onSubmit={handleSearchSubmit}
         className="
-          flex items-center
+          hidden lg:flex items-center
           w-[312px]
           h-[48px]
           rounded-[12px]

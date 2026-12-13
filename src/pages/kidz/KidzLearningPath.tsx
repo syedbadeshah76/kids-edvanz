@@ -12,10 +12,11 @@ import {
   BookOpen,
   Trophy,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDocumentMeta } from "@/lib/kidz/kidz-meta";
-import { coursesService } from "@/services/kidz/courses.service";
+import { coursesService, type StudentCourseXpDTO } from "@/services/kidz/courses.service";
 import { KidzQuizDialog } from "@/components/kidz/KidzQuizDialog";
 import type {
   StudentCourseItemDTO,
@@ -98,6 +99,7 @@ export function LearningPathPage() {
 
   // State: course details & modules
   const [courseDetail, setCourseDetail] = useState<StudentCourseDetailDTO | null>(null);
+  const [courseXp, setCourseXp] = useState<StudentCourseXpDTO | null>(null);
   const [modulesList, setModulesList] = useState<StudentCourseDetailModuleDTO[]>([]);
   const [completedLessonIds, setCompletedLessonIds] = useState<string[]>([]);
   const [openModules, setOpenModules] = useState<Record<string, boolean>>({});
@@ -179,13 +181,15 @@ export function LearningPathPage() {
     setError(null);
 
     try {
-      const [detailData, publicCourseData, progressData] = await Promise.all([
+      const [detailData, publicCourseData, progressData, xpData] = await Promise.all([
         coursesService.getStudentCourseDetails(courseId).catch(() => null),
         coursesService.getCourseById(courseId).catch(() => null),
         coursesService.getCourseProgress(courseId).catch(() => null),
+        coursesService.getStudentCourseXp(courseId).catch(() => null),
       ]);
 
       setCourseDetail(detailData || (publicCourseData as any));
+      setCourseXp(xpData);
 
       const compIds = progressData?.completedLessonIds || [];
       setCompletedLessonIds(compIds);
@@ -501,11 +505,19 @@ export function LearningPathPage() {
       {/* ─── Main Learning Path Card ──────────────────────────────────────── */}
       {!isLoadingCourses && coursesList.length > 0 && (
         <div className="rounded-3xl border border-slate-100 bg-white p-6 sm:p-8 shadow-[0_4px_25px_-5px_rgba(0,0,0,0.05)]">
-          {/* Top row: Course Title + Dropdown Selector */}
+          {/* Top row: Course Title + XP Pill + Dropdown Selector */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6">
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              {displayCourseTitle}
-            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                {displayCourseTitle}
+              </h2>
+              {courseXp && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-extrabold text-blue-700">
+                  <Zap className="size-3.5 fill-amber-400 text-amber-500" />
+                  {courseXp.earnedXp} XP
+                </span>
+              )}
+            </div>
 
             {/* Course Selector Dropdown matching Image 2 */}
             <div className="relative shrink-0" ref={dropdownRef}>

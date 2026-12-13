@@ -49,7 +49,7 @@ import {
   ChevronRight,
   Loader2,
 } from "lucide-react";
-import { liveClassService } from "@/services/liveClassService";
+import { liveClassService, type AdminActiveLiveClassItem } from "@/services/liveClassService";
 
 const CURRENT_ADMIN_ID = "admin-1";
 
@@ -208,7 +208,7 @@ const AdminMeetings = () => {
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [viewMode, setViewMode] = useState<"list" | "calendar">("calendar");
+  const [viewMode, setViewMode] = useState<"list" | "calendar" | "live_classes">("calendar");
   const [meta, setMeta] = useState<PaginationMeta>({
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -225,6 +225,11 @@ const AdminMeetings = () => {
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [liveClasses, setLiveClasses] = useState<AdminActiveLiveClassItem[]>([]);
+  const [liveClassesLoading, setLiveClassesLoading] = useState(false);
+  const [liveClassesError, setLiveClassesError] = useState<string | null>(null);
+  const [liveClassesPage, setLiveClassesPage] = useState(1);
+  const [joiningLiveClassId, setJoiningLiveClassId] = useState<string | null>(null);
 
   useEffect(() => {
     setActionType(null);
@@ -262,17 +267,22 @@ const AdminMeetings = () => {
     setLoading(true);
     try {
       const adminDash = await liveClassService.getAdminDashboard();
-      if (adminDash && Array.isArray(adminDash.liveClasses) && adminDash.liveClasses.length > 0) {
-        const mapped: Meeting[] = adminDash.liveClasses.map((item: any, idx: number) => {
+      const rawLiveClasses: any[] = Array.isArray(adminDash?.liveClasses)
+        ? adminDash.liveClasses
+        : Array.isArray((adminDash?.liveClasses as any)?.content)
+        ? (adminDash?.liveClasses as any).content
+        : [];
+      if (
+        adminDash &&
+        (rawLiveClasses.length > 0 ||
+          (typeof adminDash.totalRequests === "number" && adminDash.totalRequests > 0))
+      ) {
+        const mapped: Meeting[] = rawLiveClasses.map((item: any, idx: number) => {
           const rawScheduled = item.scheduledAt || item.scheduledStartAt;
           let dateStr = "";
           let timeStr = "";
 
-          if (typeof rawScheduled === "string" && rawScheduled.includes("T")) {
-            const parts = rawScheduled.split("T");
-            dateStr = parts[0];
-            timeStr = parts[1].slice(0, 5);
-          } else if (rawScheduled) {
+          if (rawScheduled) {
             const d = new Date(rawScheduled);
             if (!isNaN(d.getTime())) {
               const y = d.getFullYear();
@@ -280,6 +290,10 @@ const AdminMeetings = () => {
               const day = String(d.getDate()).padStart(2, "0");
               dateStr = `${y}-${m}-${day}`;
               timeStr = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+            } else if (typeof rawScheduled === "string" && rawScheduled.includes("T")) {
+              const parts = rawScheduled.split("T");
+              dateStr = parts[0];
+              timeStr = parts[1].slice(0, 5);
             }
           }
 
@@ -369,6 +383,138 @@ const AdminMeetings = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  const loadLiveClasses = useCallback(async () => {
+    setLiveClassesLoading(true);
+    setLiveClassesError(null);
+    try {
+      const list = await liveClassService.getAdminActiveScheduledLiveClasses();
+      setLiveClasses(Array.isArray(list) ? list : []);
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        "Failed to load active and scheduled live classes.";
+      setLiveClassesError(msg);
+      setLiveClasses([]);
+    } finally {
+      setLiveClassesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === "live_classes") {
+      void loadLiveClasses();
+    }
+  }, [viewMode, loadLiveClasses]);
+
+  const formatLiveClassDateTime = (scheduledAt?: string): string => {
+    if (!scheduledAt) return "—";
+    const d = new Date(scheduledAt);
+    if (isNaN(d.getTime())) return scheduledAt;
+    const datePart = `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
+    const timePart = d.toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+    return `${datePart} @ ${timePart}`;
+  };
+
+  const getLiveClassStatusBadgeConfig = (status?: string) => {
+    const st = String(status || "").trim().toUpperCase();
+    switch (st) {
+      case "LIVE":
+      case "LIVE_NOW":
+        return {
+          label: "Live",
+          className: "bg-emerald-100 text-emerald-700 border-emerald-200",
+        };
+      case "SCHEDULED":
+      case "APPROVED":
+        return {
+          label: "Scheduled",
+          className: "bg-yellow-100 text-yellow-800 border-yellow-200",
+        };
+      case "PENDING_APPROVAL":
+      case "PENDING":
+        return {
+          label: "Pending",
+          className: "bg-amber-100 text-amber-800 border-amber-200",
+        };
+      case "COMPLETED":
+        return {
+          label: "Completed",
+          className: "bg-slate-100 text-slate-700 border-slate-200",
+        };
+      case "CANCELLED":
+        return {
+          label: "Cancelled",
+          className: "bg-red-100 text-red-700 border-red-200",
+        };
+      case "REJECTED":
+        return {
+          label: "Rejected",
+          className: "bg-red-100 text-red-700 border-red-200",
+        };
+      default:
+        return {
+          label: st ? st.replace(/_/g, " ").toLowerCase() : "Scheduled",
+          className: "bg-gray-100 text-gray-700 border-gray-200",
+        };
+    }
+  };
+
+  const handleJoinLiveClass = async (item: AdminActiveLiveClassItem) => {
+    if (!item?.id || joiningLiveClassId) return;
+    setJoiningLiveClassId(item.id);
+    try {
+      const res = await liveClassService.joinLiveClass(item.id);
+      const targetUrl =
+        typeof res === "string"
+          ? res
+          : res?.joinUrl ||
+            res?.startUrl ||
+            res?.meetingUrl ||
+            res?.url ||
+            item.joinUrl ||
+            item.startUrl;
+
+      if (!targetUrl) {
+        toast({
+          title: "Join Link Unavailable",
+          description:
+            (typeof res === "object" && res?.message) ||
+            "No meeting join link was returned for this live class.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const opened = window.open(targetUrl, "_blank", "noopener,noreferrer");
+      if (!opened) {
+        toast({
+          title: "Popup Blocked",
+          description: "Please allow popups for this site to join the live class.",
+          variant: "destructive",
+        });
+      }
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        "Unable to join this live class right now.";
+      toast({
+        title: "Failed to Join Live Class",
+        description: msg,
+        variant: "destructive",
+      });
+    } finally {
+      setJoiningLiveClassId(null);
+    }
+  };
 
   const getStatusBadgeConfig = (status?: string) => {
     const st = (status || "").toLowerCase();
@@ -723,6 +869,69 @@ const AdminMeetings = () => {
       totalPages,
     };
   }, [safePage, pageSize, filteredItems.length, totalPages]);
+
+  const filteredLiveClasses = useMemo(() => {
+    return liveClasses.filter((lc) => {
+      const st = String(lc.status || "").trim().toUpperCase();
+      if (statusFilter === "pending") {
+        if (st !== "PENDING_APPROVAL" && st !== "PENDING") return false;
+      } else if (statusFilter === "approved") {
+        if (
+          st !== "SCHEDULED" &&
+          st !== "APPROVED" &&
+          st !== "LIVE" &&
+          st !== "LIVE_NOW"
+        ) {
+          return false;
+        }
+      } else if (statusFilter === "rejected") {
+        if (st !== "REJECTED") return false;
+      }
+
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        const matchTitle = (lc.title || "").toLowerCase().includes(q);
+        const matchInst = (lc.instructorName || "").toLowerCase().includes(q);
+        const matchCourse = (lc.courseTitle || "").toLowerCase().includes(q);
+        const matchSector = (lc.learningSector || "").toLowerCase().includes(q);
+        if (!matchTitle && !matchInst && !matchCourse && !matchSector) return false;
+      }
+
+      if (typeFilter === "internal") {
+        return false;
+      }
+
+      return true;
+    });
+  }, [liveClasses, statusFilter, searchQuery, typeFilter]);
+
+  const liveClassesTotalPages = Math.max(
+    1,
+    Math.ceil(filteredLiveClasses.length / pageSize)
+  );
+  const safeLiveClassesPage = Math.min(
+    Math.max(1, liveClassesPage),
+    liveClassesTotalPages
+  );
+
+  const paginatedLiveClasses = useMemo(() => {
+    const startIndex = (safeLiveClassesPage - 1) * pageSize;
+    return filteredLiveClasses.slice(startIndex, startIndex + pageSize);
+  }, [filteredLiveClasses, safeLiveClassesPage, pageSize]);
+
+  const liveClassesPaginationMeta: PaginationMeta = useMemo(() => {
+    return {
+      page: safeLiveClassesPage,
+      pageSize,
+      totalItems: filteredLiveClasses.length,
+      totalPages: liveClassesTotalPages,
+    };
+  }, [
+    safeLiveClassesPage,
+    pageSize,
+    filteredLiveClasses.length,
+    liveClassesTotalPages,
+  ]);
 
   // Calendar Calculation Helpers
   const year = currentMonth.getFullYear();
@@ -1354,6 +1563,7 @@ const AdminMeetings = () => {
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setPage(1);
+                  setLiveClassesPage(1);
                 }}
                 className="bg-white border-gray-200 text-sm h-10 rounded-lg shadow-sm"
               />
@@ -1367,6 +1577,7 @@ const AdminMeetings = () => {
                 onChange={(e) => {
                   setTypeFilter(e.target.value);
                   setPage(1);
+                  setLiveClassesPage(1);
                 }}
                 className="w-full bg-white border border-gray-200 text-sm h-10 rounded-lg px-3 shadow-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
@@ -1377,7 +1588,11 @@ const AdminMeetings = () => {
             </div>
           </div>
           <div className="text-xs font-medium text-gray-600 mt-4">
-            Showing <span className="font-bold text-gray-900">{filteredItems.length}</span> Meetings
+            Showing{" "}
+            <span className="font-bold text-gray-900">
+              {viewMode === "live_classes" ? filteredLiveClasses.length : filteredItems.length}
+            </span>{" "}
+            Meetings
           </div>
         </div>
 
@@ -1388,6 +1603,7 @@ const AdminMeetings = () => {
               onClick={() => {
                 setStatusFilter("all");
                 setPage(1);
+                setLiveClassesPage(1);
               }}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 statusFilter === "all"
@@ -1401,6 +1617,7 @@ const AdminMeetings = () => {
               onClick={() => {
                 setStatusFilter("pending");
                 setPage(1);
+                setLiveClassesPage(1);
               }}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 statusFilter === "pending"
@@ -1414,6 +1631,7 @@ const AdminMeetings = () => {
               onClick={() => {
                 setStatusFilter("approved");
                 setPage(1);
+                setLiveClassesPage(1);
               }}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                 statusFilter === "approved"
@@ -1426,6 +1644,20 @@ const AdminMeetings = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setViewMode("live_classes");
+                setStatusFilter("all");
+                setLiveClassesPage(1);
+              }}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                viewMode === "live_classes"
+                  ? "bg-[#1D61E7] text-white shadow-sm"
+                  : "bg-white border border-blue-300 text-[#1D61E7] hover:bg-blue-50"
+              }`}
+            >
+              View Live Classes
+            </button>
             <button
               onClick={() => setViewMode("list")}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
@@ -1449,8 +1681,118 @@ const AdminMeetings = () => {
           </div>
         </div>
 
-        {/* View Mode Switching: Calendar View vs List View */}
-        {viewMode === "calendar" ? (
+        {/* View Mode Switching: View Live Classes vs Calendar View vs List View */}
+        {viewMode === "live_classes" ? (
+          <div className="rounded-xl bg-white border border-gray-200 shadow-sm overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-gray-50/60">
+                  <TableHead className="font-bold text-gray-700 text-xs">Meeting Title</TableHead>
+                  <TableHead className="font-bold text-gray-700 text-xs">Instructor</TableHead>
+                  <TableHead className="font-bold text-gray-700 text-xs">Course</TableHead>
+                  <TableHead className="font-bold text-gray-700 text-xs">Type</TableHead>
+                  <TableHead className="font-bold text-gray-700 text-xs">Date &amp; Time</TableHead>
+                  <TableHead className="font-bold text-gray-700 text-xs">Status</TableHead>
+                  <TableHead className="font-bold text-gray-700 text-xs text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {liveClassesLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-12 text-sm text-gray-500">
+                      <div className="flex items-center justify-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#1D61E7]" />
+                        <span>Loading live classes...</span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : liveClassesError ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-12 text-sm text-red-600">
+                      <div className="space-y-3">
+                        <p>{liveClassesError}</p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void loadLiveClasses()}
+                          className="text-xs"
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : paginatedLiveClasses.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-12 text-sm text-gray-500">
+                      No active or scheduled live classes found.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedLiveClasses.map((lc) => {
+                    const badge = getLiveClassStatusBadgeConfig(lc.status);
+                    const isJoining = joiningLiveClassId === lc.id;
+                    return (
+                      <TableRow key={lc.id} className="hover:bg-gray-50/50 transition">
+                        <TableCell className="font-medium text-sm text-gray-900">
+                          {lc.title}
+                        </TableCell>
+                        <TableCell className="text-sm text-gray-600">
+                          {lc.instructorName || "—"}
+                        </TableCell>
+                        <TableCell className="text-sm text-gray-600">
+                          {lc.courseTitle || "—"}
+                        </TableCell>
+                        <TableCell>
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+                            Live Class
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-xs text-gray-700 font-medium">
+                          <div className="flex items-center gap-1.5">
+                            <Calendar className="h-3.5 w-3.5 text-gray-500 shrink-0" />
+                            <span>{formatLiveClassDateTime(lc.scheduledAt)}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isJoining}
+                            className="h-8 px-3.5 text-xs font-semibold border-gray-300 hover:bg-blue-50 hover:text-[#1D61E7] hover:border-blue-300 text-gray-800 rounded-lg"
+                            onClick={() => void handleJoinLiveClass(lc)}
+                          >
+                            {isJoining ? (
+                              <>
+                                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                Joining...
+                              </>
+                            ) : (
+                              "Join Now"
+                            )}
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+            {!liveClassesLoading && !liveClassesError && filteredLiveClasses.length > 0 && (
+              <MeetingPagination
+                meta={liveClassesPaginationMeta}
+                onPageChange={setLiveClassesPage}
+              />
+            )}
+          </div>
+        ) : viewMode === "calendar" ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Interactive Month Calendar (Col 1-8) */}
             <div className="lg:col-span-8 bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
@@ -1773,6 +2115,9 @@ const AdminMeetings = () => {
           onSuccess={() => {
             setScheduleModalOpen(false);
             load();
+            if (viewMode === "live_classes") {
+              void loadLiveClasses();
+            }
           }}
         />
 

@@ -10,6 +10,7 @@ export interface CreateDemoClassReq {
   scheduledAt: string; // ISO string e.g. "2026-08-30T16:50:00"
   duration: number; // e.g. 90
   provider: DemoClassProvider | string;
+  timezone?: string; // IANA timezone e.g. "Asia/Kolkata"
 }
 
 /** Response from backend for Demo Class item */

@@ -10,6 +10,13 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Search, Plus, Eye, Edit, Star, BookOpen, Loader2, LayoutGrid, List, BookOpen as BookIcon } from "lucide-react";
 import { coursesService } from "@/services/courses.service";
 import { categoriesService } from "@/services/categories.service";
@@ -97,6 +104,200 @@ const AdminCourses = () => {
   const [status, setStatus] = useState<"all" | AdminStatus>("all");
   const [view, setView] = useState<"grid" | "table">("grid");
   const [activeTab, setActiveTab] = useState<"courses" | "live_approvals">("courses");
+
+  // Set XP Points Modal state
+  const [xpModalOpen, setXpModalOpen] = useState(false);
+  const [xpTab, setXpTab] = useState<"module" | "lesson">("module");
+  const [xpCourseId, setXpCourseId] = useState("");
+  const [xpModules, setXpModules] = useState<{ id: string; title: string }[]>([]);
+  const [xpModulesLoading, setXpModulesLoading] = useState(false);
+  const [xpModuleId, setXpModuleId] = useState("");
+  const [xpLessons, setXpLessons] = useState<{ id: string; title: string }[]>([]);
+  const [xpLessonsLoading, setXpLessonsLoading] = useState(false);
+  const [xpLessonId, setXpLessonId] = useState("");
+  const [moduleXpInput, setModuleXpInput] = useState("100");
+  const [lessonXpInput, setLessonXpInput] = useState("20");
+  const [xpConfigCache, setXpConfigCache] = useState<
+    Record<string, { xpPerLesson: number; xpPerModule: number }>
+  >({});
+  const [xpSaving, setXpSaving] = useState(false);
+  const [xpError, setXpError] = useState<string | null>(null);
+
+  const openXpModal = () => {
+    setXpError(null);
+    if (!xpCourseId && list.length > 0) {
+      setXpCourseId(list[0].id);
+    }
+    setXpModalOpen(true);
+  };
+
+  // Load modules and existing XP config when selected course changes in XP modal
+  useEffect(() => {
+    if (!xpModalOpen || !xpCourseId) return;
+    let alive = true;
+    setXpModulesLoading(true);
+    setXpModules([]);
+    setXpModuleId("");
+    setXpLessons([]);
+    setXpLessonId("");
+
+    const cached = xpConfigCache[xpCourseId];
+    if (cached) {
+      setModuleXpInput(String(cached.xpPerModule));
+      setLessonXpInput(String(cached.xpPerLesson));
+    }
+
+    Promise.all([
+      coursesService.getModulesByCourse(xpCourseId).catch(() => null),
+      coursesService.getCourseXpConfig(xpCourseId).catch(() => null),
+    ]).then(([modsRes, cfgRes]) => {
+      if (!alive) return;
+      const rawMods = unwrap<any>(modsRes) ?? modsRes;
+      const modArr = Array.isArray(rawMods)
+        ? rawMods
+        : Array.isArray(rawMods?.content)
+        ? rawMods.content
+        : Array.isArray(rawMods?.modules)
+        ? rawMods.modules
+        : [];
+      const mappedMods = modArr
+        .map((m: any, idx: number) => ({
+          id: String(m.id || m.moduleId || ""),
+          title: String(m.title || `Module ${idx + 1}`),
+        }))
+        .filter((m: any) => Boolean(m.id));
+      setXpModules(mappedMods);
+      if (mappedMods.length > 0) {
+        setXpModuleId(mappedMods[0].id);
+      }
+      if (cfgRes) {
+        setModuleXpInput(String(cfgRes.xpPerModule));
+        setLessonXpInput(String(cfgRes.xpPerLesson));
+        setXpConfigCache((prev) => ({
+          ...prev,
+          [xpCourseId]: {
+            xpPerLesson: cfgRes.xpPerLesson,
+            xpPerModule: cfgRes.xpPerModule,
+          },
+        }));
+      }
+      setXpModulesLoading(false);
+    });
+
+    return () => {
+      alive = false;
+    };
+  }, [xpModalOpen, xpCourseId]);
+
+  // Load lessons when selected module changes in XP modal
+  useEffect(() => {
+    if (!xpModalOpen || !xpModuleId) {
+      setXpLessons([]);
+      setXpLessonId("");
+      return;
+    }
+    let alive = true;
+    setXpLessonsLoading(true);
+    setXpLessons([]);
+    setXpLessonId("");
+
+    coursesService
+      .getLessonsByModule(xpModuleId)
+      .then((res) => {
+        if (!alive) return;
+        const rawLessons = unwrap<any>(res) ?? res;
+        const lessonArr = Array.isArray(rawLessons)
+          ? rawLessons
+          : Array.isArray(rawLessons?.content)
+          ? rawLessons.content
+          : Array.isArray(rawLessons?.lessons)
+          ? rawLessons.lessons
+          : [];
+        const mappedLessons = lessonArr
+          .map((l: any, idx: number) => ({
+            id: String(l.id || l.lessonId || ""),
+            title: String(l.title || `Lesson ${idx + 1}`),
+          }))
+          .filter((l: any) => Boolean(l.id));
+        setXpLessons(mappedLessons);
+        if (mappedLessons.length > 0) {
+          setXpLessonId(mappedLessons[0].id);
+        }
+      })
+      .catch(() => {
+        if (alive) setXpLessons([]);
+      })
+      .finally(() => {
+        if (alive) setXpLessonsLoading(false);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [xpModalOpen, xpModuleId]);
+
+  const handleSaveXp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!xpCourseId) return;
+
+    const activeRaw = xpTab === "module" ? moduleXpInput : lessonXpInput;
+    const parsed = Number(activeRaw);
+    if (activeRaw.trim() === "" || !Number.isInteger(parsed) || parsed < 0) {
+      setXpError("Enter a whole number of 0 or more.");
+      return;
+    }
+
+    const otherMod = Number(moduleXpInput);
+    const otherLes = Number(lessonXpInput);
+    const xpPerModule =
+      xpTab === "module"
+        ? parsed
+        : Number.isInteger(otherMod) && otherMod >= 0
+        ? otherMod
+        : xpConfigCache[xpCourseId]?.xpPerModule ?? 0;
+    const xpPerLesson =
+      xpTab === "lesson"
+        ? parsed
+        : Number.isInteger(otherLes) && otherLes >= 0
+        ? otherLes
+        : xpConfigCache[xpCourseId]?.xpPerLesson ?? 0;
+
+    setXpSaving(true);
+    setXpError(null);
+    try {
+      const saved = await coursesService.updateCourseXpConfig(xpCourseId, {
+        xpPerLesson,
+        xpPerModule,
+      });
+      setXpConfigCache((prev) => ({
+        ...prev,
+        [xpCourseId]: {
+          xpPerLesson: saved.xpPerLesson,
+          xpPerModule: saved.xpPerModule,
+        },
+      }));
+      toast({
+        title: xpTab === "module" ? "Module XP Saved" : "Lesson XP Saved",
+        description: `Lesson: ${saved.xpPerLesson} XP · Module: ${saved.xpPerModule} XP${
+          saved.totalAvailableXp ? ` (Total Available: ${saved.totalAvailableXp} XP)` : ""
+        }`,
+      });
+      setXpModalOpen(false);
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        "Failed to save XP configuration.";
+      setXpError(msg);
+      toast({
+        title: "Failed to Save XP",
+        description: msg,
+        variant: "destructive",
+      });
+    } finally {
+      setXpSaving(false);
+    }
+  };
 
   // Fetch Main Categories (Main Categories only: !parentId)
   useEffect(() => {
@@ -230,10 +431,21 @@ const AdminCourses = () => {
               Manage and organize all courses on your platform
             </p>
           </div>
-          <Button onClick={() => navigate("/admin/courses/new")} className="gap-2">
-            <Plus className="h-4 w-4" />
-            Create Course
-          </Button>
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={openXpModal}
+              disabled={loading || list.length === 0}
+              className="border-primary/40 text-primary hover:bg-primary/5"
+            >
+              Set XP Points
+            </Button>
+            <Button onClick={() => navigate("/admin/courses/new")} className="gap-2">
+              <Plus className="h-4 w-4" />
+              Create Course
+            </Button>
+          </div>
         </div>
 
         {/* Tab Navigation */}
@@ -498,6 +710,199 @@ const AdminCourses = () => {
         )}
           </>
         )}
+        {/* Set XP Points Modal */}
+        <Dialog open={xpModalOpen} onOpenChange={setXpModalOpen}>
+          <DialogContent className="sm:max-w-[500px] p-6 rounded-2xl bg-white">
+            <DialogHeader className="text-left space-y-1">
+              <DialogTitle className="text-xl font-bold text-slate-900">
+                Set XP Points
+              </DialogTitle>
+              <DialogDescription className="text-sm text-slate-500">
+                {xpTab === "module"
+                  ? "Set how much XP learners earn for completing a module."
+                  : "Set how much XP learners earn for completing a lesson."}
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleSaveXp} className="space-y-4 pt-1">
+              {/* Segmented Tabs: Module XP / Lesson XP */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setXpTab("module");
+                    setXpError(null);
+                  }}
+                  className={`h-10 rounded-lg text-sm font-semibold transition-colors ${
+                    xpTab === "module"
+                      ? "bg-[#1D61E7] text-white shadow-xs"
+                      : "bg-blue-50 text-[#1D61E7] hover:bg-blue-100"
+                  }`}
+                >
+                  Module XP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setXpTab("lesson");
+                    setXpError(null);
+                  }}
+                  className={`h-10 rounded-lg text-sm font-semibold transition-colors ${
+                    xpTab === "lesson"
+                      ? "bg-[#1D61E7] text-white shadow-xs"
+                      : "bg-blue-50 text-[#1D61E7] hover:bg-blue-100"
+                  }`}
+                >
+                  Lesson XP
+                </button>
+              </div>
+
+              {/* Course & Module Dropdowns */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-800 block mb-1.5">
+                    Course
+                  </label>
+                  <Select value={xpCourseId} onValueChange={setXpCourseId}>
+                    <SelectTrigger className="w-full h-10 rounded-lg border-slate-200 bg-white text-sm">
+                      <SelectValue placeholder="Select course" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60">
+                      {list.map((course) => (
+                        <SelectItem key={course.id} value={course.id} className="text-sm">
+                          {course.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-800 block mb-1.5">
+                    Module
+                  </label>
+                  <Select
+                    value={xpModuleId}
+                    onValueChange={setXpModuleId}
+                    disabled={xpModulesLoading || xpModules.length === 0}
+                  >
+                    <SelectTrigger className="w-full h-10 rounded-lg border-slate-200 bg-white text-sm">
+                      <SelectValue
+                        placeholder={
+                          xpModulesLoading
+                            ? "Loading modules..."
+                            : xpModules.length === 0
+                            ? "No modules"
+                            : "Select module"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60">
+                      {xpModules.map((mod, idx) => (
+                        <SelectItem key={mod.id} value={mod.id} className="text-sm">
+                          {String(idx + 1).padStart(2, "0")} · {mod.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Lesson Dropdown (Lesson XP tab) */}
+              {xpTab === "lesson" && (
+                <div>
+                  <label className="text-xs font-semibold text-slate-800 block mb-1.5">
+                    Lesson
+                  </label>
+                  <Select
+                    value={xpLessonId}
+                    onValueChange={setXpLessonId}
+                    disabled={xpLessonsLoading || xpLessons.length === 0}
+                  >
+                    <SelectTrigger className="w-full h-10 rounded-lg border-slate-200 bg-white text-sm">
+                      <SelectValue
+                        placeholder={
+                          xpLessonsLoading
+                            ? "Loading lessons..."
+                            : xpLessons.length === 0
+                            ? "No lessons in module"
+                            : "Select lesson"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60">
+                      {xpLessons.map((lesson, idx) => (
+                        <SelectItem key={lesson.id} value={lesson.id} className="text-sm">
+                          {String(idx + 1).padStart(2, "0")} · {lesson.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {/* XP Input */}
+              <div>
+                <label className="text-xs font-semibold text-slate-800 block mb-1.5">
+                  {xpTab === "module" ? "Module completion XP" : "Lesson completion XP"}
+                </label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={xpTab === "module" ? moduleXpInput : lessonXpInput}
+                    onChange={(e) => {
+                      setXpError(null);
+                      if (xpTab === "module") {
+                        setModuleXpInput(e.target.value);
+                      } else {
+                        setLessonXpInput(e.target.value);
+                      }
+                    }}
+                    className="h-10 pr-12 rounded-lg border-slate-200 text-sm"
+                    placeholder="0"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 pointer-events-none">
+                    XP
+                  </span>
+                </div>
+                <p className={`text-xs mt-1.5 ${xpError ? "text-red-600 font-medium" : "text-slate-500"}`}>
+                  {xpError || "Enter a whole number of 0 or more."}
+                </p>
+              </div>
+
+              {/* Footer Buttons */}
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={xpSaving}
+                  onClick={() => setXpModalOpen(false)}
+                  className="h-10 px-5 rounded-lg border-blue-200 text-[#1D61E7] hover:bg-blue-50 font-semibold text-sm"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={xpSaving || !xpCourseId}
+                  className="h-10 px-5 rounded-lg bg-[#1D61E7] hover:bg-blue-700 text-white font-semibold text-sm"
+                >
+                  {xpSaving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : xpTab === "module" ? (
+                    "Save Module XP"
+                  ) : (
+                    "Save Lesson XP"
+                  )}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </AdminLayout>
   );

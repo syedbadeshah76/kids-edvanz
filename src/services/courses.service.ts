@@ -893,6 +893,50 @@
     toggleCourseStatus(courseId: string, status: "Published" | "Draft") {
       return apiClient.patch<ApiResponse<Course>>(`/courses/${courseId}/status`, { status });
     },
+    async getCourseXpConfig(courseId: string): Promise<{
+      courseId: string;
+      xpPerLesson: number;
+      xpPerModule: number;
+      totalAvailableXp?: number;
+    } | null> {
+      try {
+        const res = await apiClient.get<any>(`/courses/${encodeURIComponent(courseId)}/xp-config`);
+        const raw = res && typeof res === "object" && "data" in res && res.data !== undefined ? res.data : res;
+        if (raw && typeof raw === "object") {
+          return {
+            courseId: String(raw.courseId ?? courseId),
+            xpPerLesson: Number(raw.xpPerLesson ?? 0),
+            xpPerModule: Number(raw.xpPerModule ?? 0),
+            totalAvailableXp:
+              raw.totalAvailableXp !== undefined ? Number(raw.totalAvailableXp) : undefined,
+          };
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    async updateCourseXpConfig(
+      courseId: string,
+      payload: { xpPerLesson: number; xpPerModule: number },
+    ): Promise<{
+      courseId: string;
+      xpPerLesson: number;
+      xpPerModule: number;
+      totalAvailableXp: number;
+    }> {
+      const res = await apiClient.put<any>(`/courses/${encodeURIComponent(courseId)}/xp-config`, {
+        xpPerLesson: Math.max(0, Math.floor(Number(payload.xpPerLesson) || 0)),
+        xpPerModule: Math.max(0, Math.floor(Number(payload.xpPerModule) || 0)),
+      });
+      const raw = res && typeof res === "object" && "data" in res && res.data !== undefined ? res.data : res;
+      return {
+        courseId: String(raw?.courseId ?? courseId),
+        xpPerLesson: Number(raw?.xpPerLesson ?? payload.xpPerLesson ?? 0),
+        xpPerModule: Number(raw?.xpPerModule ?? payload.xpPerModule ?? 0),
+        totalAvailableXp: Number(raw?.totalAvailableXp ?? 0),
+      };
+    },
 
     /* ---------- Modules ---------- */
     createModule(payload: CreateModulePayload) {

@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { useAppState } from "@/lib/kidz/kidz-app-state";
 import { useAuth } from "@/contexts/kidz/KidzAuthContext";
 import { useStudentCourses } from "@/hooks/kidz/useStudentCourses";
+import { coursesService, type StudentXpSummaryDTO } from "@/services/kidz/courses.service";
 import { useDocumentMeta } from "@/lib/kidz/kidz-meta";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +81,25 @@ export function ProfilePage() {
   const { profile, interests } = useAppState();
   const { user, profile: authProfile } = useAuth();
   const { enrolledCourses } = useStudentCourses();
+  const [xpSummary, setXpSummary] = useState<StudentXpSummaryDTO | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    coursesService
+      .getStudentXpSummary(user?.id)
+      .then((res) => {
+        if (alive) setXpSummary(res);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user?.id]);
+
+  const totalEarnedXp = xpSummary?.totalEarnedXp ?? 0;
+  const level = Math.floor(totalEarnedXp / 2000) + 1;
+  const nextLevelXp = level * 2000;
+  const xpProgressPct = Math.min(100, Math.round((totalEarnedXp / nextLevelXp) * 100));
 
   const studentName =
     user?.displayName ||
@@ -148,11 +169,18 @@ export function ProfilePage() {
               </span>
             )}
           </div>
-          <div>
+          <div className="min-w-0 flex-1 max-w-md">
             <h2 className="text-2xl font-black text-slate-900">{studentName}</h2>
-            <p className="text-xs font-bold text-slate-600">
-              {enrolledCourses.length} {enrolledCourses.length === 1 ? "course" : "courses"} enrolled · {completedCoursesCount} completed
+            <p className="text-xs font-bold text-slate-600 mt-0.5">
+              Level {String(level).padStart(2, "0")} · {enrolledCourses.length}{" "}
+              {enrolledCourses.length === 1 ? "course" : "courses"} enrolled · {completedCoursesCount} completed
             </p>
+            <div className="mt-3 space-y-1.5">
+              <Progress value={xpProgressPct} className="h-2.5 bg-white/80" />
+              <p className="text-xs font-bold text-slate-700">
+                {totalEarnedXp} / {nextLevelXp} XP
+              </p>
+            </div>
           </div>
         </div>
 

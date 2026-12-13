@@ -21,6 +21,37 @@ export interface CourseCatalogParams {
   search?: string;
 }
 
+export interface StudentCourseXpDTO {
+  courseId: string;
+  courseName: string;
+  earnedXp: number;
+  lessonXp: number;
+  moduleXp: number;
+}
+
+export interface StudentXpSummaryDTO {
+  totalEarnedXp: number;
+  totalLessonXp: number;
+  totalModuleXp: number;
+  courses: StudentCourseXpDTO[];
+}
+
+function resolveStudentUserIdHeader(explicitUserId?: string): Record<string, string> | undefined {
+  let uid = explicitUserId ? String(explicitUserId).trim() : "";
+  if (!uid) {
+    try {
+      const raw = localStorage.getItem("Edvanz_user") || localStorage.getItem("user");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        uid = String(parsed?.id || parsed?.userId || "").trim();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return uid ? { "X-User-Id": uid } : undefined;
+}
+
 export const coursesService = {
   /**
    * Fetch public recorded courses specifically requesting /public/courses?page=0&size=50&learningSector=KIDS
@@ -636,6 +667,71 @@ export const coursesService = {
         courseId,
         leaderboard: [],
       };
+    }
+  },
+
+  /**
+   * GET /student/courses/xp/summary
+   * Fetch overall earned XP summary across all enrolled courses
+   */
+  async getStudentXpSummary(userId?: string): Promise<StudentXpSummaryDTO> {
+    try {
+      const headers = resolveStudentUserIdHeader(userId);
+      const response = await apiClient.get<any>(
+        "/student/courses/xp/summary",
+        headers ? { headers } : undefined,
+      );
+      const data = unwrapData<any>(response) || {};
+      const coursesArr = Array.isArray(data?.courses) ? data.courses : [];
+      return {
+        totalEarnedXp: Number(data?.totalEarnedXp ?? 0),
+        totalLessonXp: Number(data?.totalLessonXp ?? 0),
+        totalModuleXp: Number(data?.totalModuleXp ?? 0),
+        courses: coursesArr.map((c: any) => ({
+          courseId: String(c?.courseId ?? c?.id ?? ""),
+          courseName: String(c?.courseName ?? c?.title ?? ""),
+          earnedXp: Number(c?.earnedXp ?? 0),
+          lessonXp: Number(c?.lessonXp ?? 0),
+          moduleXp: Number(c?.moduleXp ?? 0),
+        })),
+      };
+    } catch (err) {
+      console.warn("Failed to fetch student XP summary:", err);
+      return {
+        totalEarnedXp: 0,
+        totalLessonXp: 0,
+        totalModuleXp: 0,
+        courses: [],
+      };
+    }
+  },
+
+  /**
+   * GET /student/courses/{courseId}/xp
+   * Fetch student's earned XP for a specific course
+   */
+  async getStudentCourseXp(
+    courseId: string,
+    userId?: string,
+  ): Promise<StudentCourseXpDTO | null> {
+    if (!courseId) return null;
+    try {
+      const headers = resolveStudentUserIdHeader(userId);
+      const response = await apiClient.get<any>(
+        `/student/courses/${encodeURIComponent(courseId)}/xp`,
+        headers ? { headers } : undefined,
+      );
+      const data = unwrapData<any>(response) || {};
+      return {
+        courseId: String(data?.courseId ?? courseId),
+        courseName: String(data?.courseName ?? ""),
+        earnedXp: Number(data?.earnedXp ?? 0),
+        lessonXp: Number(data?.lessonXp ?? 0),
+        moduleXp: Number(data?.moduleXp ?? 0),
+      };
+    } catch (err) {
+      console.warn("Failed to fetch student course XP:", err);
+      return null;
     }
   },
 };

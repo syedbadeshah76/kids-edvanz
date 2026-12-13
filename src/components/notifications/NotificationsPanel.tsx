@@ -272,11 +272,12 @@ export const NotificationsPanel = () => {
               className="
                 z-50 bg-background border border-border shadow-xl rounded-xl
                 flex flex-col overflow-hidden
-                fixed left-1/2 -translate-x-1/2 top-16
-                w-[calc(100vw-2rem)] max-w-sm
-                max-h-[calc(100vh-5rem)]
-                sm:absolute sm:left-auto sm:right-0 sm:translate-x-0 sm:top-full sm:mt-2
-                sm:w-96 sm:max-w-none sm:max-h-[480px]
+                fixed inset-x-3 top-[4.25rem]
+                max-w-md mx-auto
+                max-h-[calc(100vh-5.5rem)]
+                sm:inset-x-auto sm:mx-0 sm:max-w-none
+                sm:absolute sm:right-0 sm:top-full sm:mt-2
+                sm:w-96 sm:max-h-[480px]
               "
             >
               {/* Fixed header */}

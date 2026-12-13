@@ -28,13 +28,14 @@ import type {
 
 const BASE = "/categories";
 
-const isStaffUser = (): boolean => {
+const isAdminUser = (): boolean => {
   try {
-    const raw = localStorage.getItem("Edvanz_user");
+    const raw =
+      localStorage.getItem("Edvanz_user") || localStorage.getItem("user");
     if (!raw) return false;
     const u = JSON.parse(raw);
-    const r = String(u.role || "").toLowerCase();
-    return r === "admin" || r === "instructor";
+    const r = String(u.role || "").trim().toLowerCase();
+    return r === "admin" || r === "super_admin" || r === "platform_admin";
   } catch {
     return false;
   }
@@ -382,8 +383,8 @@ export const categoriesService = {
   async getCategories(
     params: GetCategoriesParams = {},
   ): Promise<ApiResponse<Category[]>> {
-    // If staff/admin, fetch real categories from /admin/categories
-    if (isStaffUser()) {
+    // Only admin users should fetch from /admin/categories (instructors/students get 403)
+    if (isAdminUser()) {
       try {
         const adminRes = await this.getAdminCategories({
           ...params,
@@ -458,7 +459,7 @@ export const categoriesService = {
   },
 
   async getCategoryById(id: string): Promise<ApiResponse<Category>> {
-    if (isStaffUser()) {
+    if (isAdminUser()) {
       try {
         const adminRes = await this.getAdminCategoryById(id);
         if (adminRes.data) return adminRes;
@@ -512,13 +513,15 @@ export const categoriesService = {
     treeParam?: Category[],
     learningSector?: string,
   ): Promise<ApiResponse<CategoryStats>> {
-    try {
-      const summaryRes = await this.getAdminCategoriesSummary(learningSector);
-      if (summaryRes.success && summaryRes.data && typeof summaryRes.data.totalCategories === "number") {
-        return summaryRes;
+    if (isAdminUser()) {
+      try {
+        const summaryRes = await this.getAdminCategoriesSummary(learningSector);
+        if (summaryRes.success && summaryRes.data && typeof summaryRes.data.totalCategories === "number") {
+          return summaryRes;
+        }
+      } catch {
+        // Fallback below
       }
-    } catch {
-      // Fallback below
     }
 
     const tree = treeParam ?? (await this.getCategoryTree(learningSector)).data;

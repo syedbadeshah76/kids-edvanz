@@ -165,9 +165,9 @@ export const liveCoursesService = {
 
   /** GET /live-courses - List Live Courses */
   async list(params?: Record<string, any>): Promise<any> {
-    const activeSector = (params?.learningSector || getLearningSector()).toUpperCase();
+    const { learningSector: _learningSector, ...restParams } = params || {};
     const res = await apiClient.get<any>(BASE, {
-      params: { ...params, learningSector: activeSector },
+      params: Object.keys(restParams).length > 0 ? restParams : undefined,
     });
     return unwrap<any>(res);
   },

@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
-import { demoClassService } from "@/services/demoClass.service";
+import { demoClassService, getDefaultTimezone } from "@/services/demoClass.service";
 import { useToast } from "@/hooks/use-toast";
 import { toast as sonnerToast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -147,6 +147,7 @@ export const ScheduleDemoClassModal: React.FC<ScheduleDemoClassModalProps> = ({
 
     setSubmitting(true);
     try {
+      const timezone = getDefaultTimezone();
       const payload = {
         liveCourseId,
         title: title.trim(),
@@ -154,6 +155,7 @@ export const ScheduleDemoClassModal: React.FC<ScheduleDemoClassModalProps> = ({
         scheduledAt,
         duration: Number(duration) || 30,
         provider: (meetingPlatform || "ZOOM").toUpperCase(),
+        timezone,
       };
 
       const result = await demoClassService.createDemoClass(payload);
@@ -188,7 +190,8 @@ export const ScheduleDemoClassModal: React.FC<ScheduleDemoClassModalProps> = ({
       }
     } catch (err: any) {
       console.error("Error creating demo class:", err);
-      let errMsg = err?.response?.data?.message || err?.message;
+      const fieldErrorMsg = err?.response?.data?.fieldErrors?.[0]?.message;
+      let errMsg = fieldErrorMsg || err?.response?.data?.message || err?.message;
       if (err?.response?.data?.code === "ZOM_002" || (!errMsg && err?.response?.data?.status === 400)) {
         errMsg = "Zoom meeting start time cannot be in the past. Please select a future date and time.";
       }
