@@ -26,6 +26,9 @@ import {
 
 type TabKey = "classes" | "resources" | "announcements" | "courses";
 
+const DEFAULT_THUMBNAIL =
+  "https://images.unsplash.com/photo-1515378791036-0648a3ef77b2?w=400&h=250&fit=crop";
+
 interface StudentLiveCourse {
   id: string;
   title: string;
@@ -151,6 +154,13 @@ const LiveClasses = () => {
                   status: (item.status === "LIVE" ? "live" : item.status === "COMPLETED" ? "completed" : "upcoming") as any,
                   zoomJoinUrl: joinUrl || undefined,
                   meetingType: joinUrl ? "zoom" : "internal",
+                  thumbnailUrl:
+                    item.courseThumbnail ||
+                    item.thumbnailUrl ||
+                    item.thumbnail ||
+                    item.course?.thumbnailUrl ||
+                    item.liveCourse?.thumbnailUrl ||
+                    undefined,
                 };
               });
           }
@@ -181,6 +191,17 @@ const LiveClasses = () => {
     if (enrolledCourseIds.size === 0) return meetings;
     return meetings.filter((m) => !m.courseId || enrolledCourseIds.has(m.courseId));
   }, [meetings, enrolledCourseIds]);
+
+  const courseThumbnailMap = useMemo(() => {
+    const map = new Map<string, string>();
+    enrolledLiveCourses.forEach((c) => {
+      const thumb = c.thumbnailUrl || c.thumbnail;
+      if (c.id && thumb) {
+        map.set(c.id, thumb);
+      }
+    });
+    return map;
+  }, [enrolledLiveCourses]);
 
   const stats = useMemo(() => {
     if (liveSummary) {
@@ -328,6 +349,11 @@ const LiveClasses = () => {
               <ClassCard
                 key={m.id}
                 meeting={m}
+                thumbnailUrl={
+                  m.thumbnailUrl ||
+                  m.thumbnail ||
+                  (m.courseId ? courseThumbnailMap.get(m.courseId) : undefined)
+                }
                 isEnrolled={!m.courseId || enrolledCourseIds.has(m.courseId)}
                 onJoin={() => handleJoin(m)}
                 onCopy={() => handleCopyLink(m)}
@@ -352,12 +378,14 @@ const LiveClasses = () => {
                 className="bg-white rounded-2xl border border-slate-200/80 p-3.5 flex flex-col sm:flex-row gap-4 shadow-xs hover:shadow-md transition-all duration-200"
               >
                 <img
-                  src={
-                    c.thumbnailUrl ||
-                    c.thumbnail ||
-                    "https://images.unsplash.com/photo-1515378791036-0648a3ef77b2?w=400&h=250&fit=crop"
-                  }
+                  src={c.thumbnailUrl || c.thumbnail || DEFAULT_THUMBNAIL}
                   alt={c.title}
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== DEFAULT_THUMBNAIL) {
+                      target.src = DEFAULT_THUMBNAIL;
+                    }
+                  }}
                   className="w-full sm:w-[160px] md:w-[180px] h-36 sm:h-[115px] rounded-xl object-cover shrink-0 bg-slate-100"
                 />
                 <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5 space-y-2 sm:space-y-0">
@@ -442,11 +470,13 @@ const LiveClasses = () => {
 // ============ Class Card Component (Matching Figma Screenshot 100%) ============
 const ClassCard = ({
   meeting,
+  thumbnailUrl,
   isEnrolled = true,
   onJoin,
   onCopy,
 }: {
   meeting: Meeting;
+  thumbnailUrl?: string;
   isEnrolled?: boolean;
   onJoin: () => void;
   onCopy: () => void;
@@ -454,13 +484,21 @@ const ClassCard = ({
   const completed = 30;
   const total = 80;
   const pct = Math.round((completed / total) * 100);
+  const imgSrc =
+    thumbnailUrl || meeting.thumbnailUrl || meeting.thumbnail || DEFAULT_THUMBNAIL;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col sm:flex-row gap-4 items-stretch sm:items-center">
       {/* Thumbnail Image */}
       <img
-        src="https://images.unsplash.com/photo-1515378791036-0648a3ef77b2?w=400&h=250&fit=crop"
+        src={imgSrc}
         alt={meeting.title}
+        onError={(e) => {
+          const target = e.currentTarget;
+          if (target.src !== DEFAULT_THUMBNAIL) {
+            target.src = DEFAULT_THUMBNAIL;
+          }
+        }}
         className="w-full sm:w-[160px] md:w-[180px] h-36 sm:h-[115px] rounded-xl object-cover shrink-0 bg-slate-100"
       />
 
@@ -479,6 +517,11 @@ const ClassCard = ({
               {/* <MoreVertical className="h-4 w-4" /> */}
             </button>
           </div>
+          {meeting.instructorName && (
+            <p className="text-xs text-slate-500 font-medium mt-1">
+              {meeting.instructorName}
+            </p>
+          )}
 
           {/* Progress Bar Section */}
           <div className="mt-2 sm:mt-1.5">

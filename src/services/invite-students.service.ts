@@ -275,12 +275,20 @@ export const inviteStudentsService = {
     courseId?: string | null;
     htmlMessage: string;
     subject?: string;
+    scheduledAt?: string | null;
+    timeZone?: string | null;
   }): Promise<InviteResponse> {
     const body = {
       emails: [payload.email.trim()],
       courseId: payload.courseId ?? null,
       htmlBody: payload.htmlMessage,
       ...(payload.subject ? { subject: payload.subject } : {}),
+      ...(payload.scheduledAt
+        ? {
+            scheduledAt: payload.scheduledAt,
+            ...(payload.timeZone ? { timeZone: payload.timeZone } : {}),
+          }
+        : {}),
     };
     const res = await apiClient.post<unknown>("/admin/invitations/single", body, {
       headers: adminHeaders(),
@@ -294,6 +302,8 @@ export const inviteStudentsService = {
     courseId?: string | null;
     htmlMessage: string;
     subject?: string;
+    scheduledAt?: string | null;
+    timeZone?: string | null;
   }): Promise<InviteResponse> {
     const emails = payload.emails.map((e) => e.trim()).filter(Boolean);
     if (emails.length === 0) throw new Error("Add at least one email address.");
@@ -302,6 +312,12 @@ export const inviteStudentsService = {
       courseId: payload.courseId ?? null,
       htmlBody: payload.htmlMessage,
       ...(payload.subject ? { subject: payload.subject } : {}),
+      ...(payload.scheduledAt
+        ? {
+            scheduledAt: payload.scheduledAt,
+            ...(payload.timeZone ? { timeZone: payload.timeZone } : {}),
+          }
+        : {}),
     };
     const res = await apiClient.post<unknown>("/admin/invitations/bulk", body, {
       headers: adminHeaders(),
@@ -315,12 +331,20 @@ export const inviteStudentsService = {
     courseId?: string | null;
     htmlMessage: string;
     subject?: string;
+    scheduledAt?: string | null;
+    timeZone?: string | null;
   }): Promise<InviteResponse> {
     const form = new FormData();
     form.append("file", payload.file);
     form.append("htmlBody", payload.htmlMessage);
     if (payload.courseId) form.append("courseId", payload.courseId);
     if (payload.subject) form.append("subject", payload.subject);
+    if (payload.scheduledAt) {
+      form.append("scheduledAt", payload.scheduledAt);
+      if (payload.timeZone) {
+        form.append("timeZone", payload.timeZone);
+      }
+    }
 
     const res = await apiClient.post<unknown>("/admin/invitations/csv", form, {
       headers: { ...adminHeaders() },

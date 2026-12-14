@@ -264,6 +264,19 @@ export const MeetingActionButton = ({ meeting, onChanged }: Props) => {
     );
   }
 
+  if (String(meeting.status || "").toLowerCase() === "completed") {
+    return (
+      <Button
+        size="sm"
+        disabled
+        variant="outline"
+        className="h-8 cursor-not-allowed opacity-60"
+      >
+        Viewed
+      </Button>
+    );
+  }
+
   return (
     <Button
       size="sm"

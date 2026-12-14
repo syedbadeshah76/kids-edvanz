@@ -1,8 +1,7 @@
 // src/pages/admin/AdminInviteStudents.tsx
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { format } from "date-fns";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +12,7 @@ import {
 } from "@/components/ui/select";
 import { HtmlEditor } from "@/components/admin/HtmlEditor";
 import {
-  ArrowLeft, Mail, X, Calendar as CalendarIcon, Clock, Users, Folder,
+  ArrowLeft, Mail, X, Calendar as CalendarIcon, Clock, Folder, Globe,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -21,7 +20,6 @@ import {
   parseEmailList,
   isValidEmail,
   type InviteProductOption,
-  type InviteSchedule,
 } from "@/services/invite-students.service";
 
 type Tab = "single" | "bulk" | "csv";
@@ -29,6 +27,57 @@ type Tab = "single" | "bulk" | "csv";
 const DEFAULT_SUBJECT = "You’re invited to join Edvanz";
 const DEFAULT_MESSAGE =
   "<h2>Welcome to Edvanz</h2><p>We’d love to have you on our platform. Enroll in the recommended course below to get started.</p>";
+
+const COMMON_TIMEZONES: { value: string; label: string }[] = [
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (IST)" },
+  { value: "Asia/Dubai", label: "Asia/Dubai (GST)" },
+  { value: "Asia/Singapore", label: "Asia/Singapore (SGT)" },
+  { value: "Asia/Tokyo", label: "Asia/Tokyo (JST)" },
+  { value: "Europe/London", label: "Europe/London (GMT/BST)" },
+  { value: "Europe/Paris", label: "Europe/Paris (CET/CEST)" },
+  { value: "America/New_York", label: "America/New_York (ET)" },
+  { value: "America/Chicago", label: "America/Chicago (CT)" },
+  { value: "America/Denver", label: "America/Denver (MT)" },
+  { value: "America/Los_Angeles", label: "America/Los_Angeles (PT)" },
+  { value: "Australia/Sydney", label: "Australia/Sydney (AET)" },
+  { value: "UTC", label: "UTC" },
+];
+
+const getDetectedTimeZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+  } catch {
+    return "Asia/Kolkata";
+  }
+};
+
+const getNowPartsInTimeZone = (tz: string): { date: string; time: string } => {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const get = (type: string) => parts.find((p) => p.type === type)?.value || "00";
+    const hour = get("hour") === "24" ? "00" : get("hour");
+    return {
+      date: `${get("year")}-${get("month")}-${get("day")}`,
+      time: `${hour}:${get("minute")}:${get("second")}`,
+    };
+  } catch {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return {
+      date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+      time: `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
+    };
+  }
+};
 
 const AdminInviteStudents = () => {
   const { toast } = useToast();
@@ -53,13 +102,19 @@ const AdminInviteStudents = () => {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Schedule (frontend-only helper)
-  const [showSchedule, setShowSchedule] = useState(false);
-  const [scheduleCourse, setScheduleCourse] = useState("");
+  // Schedule
+  const detectedTimeZone = useMemo(() => getDetectedTimeZone(), []);
+  const timezoneOptions = useMemo(() => {
+    if (COMMON_TIMEZONES.some((tz) => tz.value === detectedTimeZone)) {
+      return COMMON_TIMEZONES;
+    }
+    return [{ value: detectedTimeZone, label: `${detectedTimeZone} (Detected)` }, ...COMMON_TIMEZONES];
+  }, [detectedTimeZone]);
+
+  const [isScheduled, setIsScheduled] = useState(false);
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleTime, setScheduleTime] = useState("");
-  const [schedules, setSchedules] = useState<InviteSchedule[]>([]);
-  const [activeSchedule, setActiveSchedule] = useState<InviteSchedule | null>(null);
+  const [timeZone, setTimeZone] = useState<string>(detectedTimeZone);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -78,7 +133,6 @@ const AdminInviteStudents = () => {
   };
 
   useEffect(() => {
-    inviteStudentsService.listSchedules().then(setSchedules).catch(() => setSchedules([]));
     void loadCourses();
   }, []);
 
@@ -88,35 +142,7 @@ const AdminInviteStudents = () => {
     );
   };
 
-  const estimateRecipientsCount = (): number => {
-    if (tab === "single") return singleEmail ? 1 : 0;
-    if (tab === "bulk") return parseEmailList(bulkText).filter(isValidEmail).length;
-    return 0;
-  };
-
-  const createSchedule = async () => {
-    if (!scheduleCourse.trim() || !scheduleDate || !scheduleTime) {
-      toast({
-        title: "Missing fields",
-        description: "Course title, date and time are required.",
-        variant: "destructive",
-      });
-      return;
-    }
-    const s = await inviteStudentsService.createSchedule({
-      courseTitle: scheduleCourse,
-      date: scheduleDate,
-      time: scheduleTime,
-      recipientsCount: estimateRecipientsCount(),
-    });
-    setSchedules((prev) => [...prev, s]);
-    setActiveSchedule(s);
-    setShowSchedule(false);
-    setScheduleCourse("");
-    setScheduleDate("");
-    setScheduleTime("");
-    toast({ title: "Schedule created", description: `${s.courseTitle} on ${s.date} at ${s.time}` });
-  };
+  const nowInSelectedTz = getNowPartsInTimeZone(timeZone);
 
   const submit = async () => {
     const hasText = htmlMessage.replace(/<[^>]*>/g, "").trim().length > 0;
@@ -128,6 +154,34 @@ const AdminInviteStudents = () => {
         variant: "destructive",
       });
       return;
+    }
+
+    let scheduledAt: string | undefined;
+    let selectedTimeZone: string | undefined;
+
+    if (isScheduled) {
+      if (!scheduleDate || !scheduleTime || !timeZone) {
+        toast({
+          title: "Schedule details required",
+          description: "Please select a date, time, and timezone.",
+          variant: "destructive",
+        });
+        return;
+      }
+      const normalizedTime = scheduleTime.length === 5 ? `${scheduleTime}:00` : scheduleTime;
+      const candidate = `${scheduleDate}T${normalizedTime}`;
+      const currentInTz = getNowPartsInTimeZone(timeZone);
+      const currentComparable = `${currentInTz.date}T${currentInTz.time}`;
+      if (candidate <= currentComparable) {
+        toast({
+          title: "Invalid schedule time",
+          description: `Please choose a future date and time in ${timeZone}.`,
+          variant: "destructive",
+        });
+        return;
+      }
+      scheduledAt = candidate;
+      selectedTimeZone = timeZone;
     }
 
     const courseId = suggestedCourseIds[0] ?? null;
@@ -145,8 +199,15 @@ const AdminInviteStudents = () => {
           courseId,
           htmlMessage,
           subject,
+          scheduledAt,
+          timeZone: selectedTimeZone,
         });
-        toast({ title: res.message || "Invitation sent", description: singleEmail });
+        toast({
+          title: res.message || (scheduledAt ? "Invitation scheduled" : "Invitation sent"),
+          description: scheduledAt
+            ? `${singleEmail} • ${scheduledAt.replace("T", " ")} (${selectedTimeZone})`
+            : singleEmail,
+        });
         setSingleEmail("");
       } else if (tab === "bulk") {
         const emails = parseEmailList(bulkText);
@@ -176,10 +237,14 @@ const AdminInviteStudents = () => {
           courseId,
           htmlMessage,
           subject,
+          scheduledAt,
+          timeZone: selectedTimeZone,
         });
         toast({
-          title: res.message || "Invitations sent",
-          description: `${res.invited ?? emails.length} recipients`,
+          title: res.message || (scheduledAt ? "Invitations scheduled" : "Invitations sent"),
+          description: scheduledAt
+            ? `${res.invited ?? emails.length} recipients • ${scheduledAt.replace("T", " ")} (${selectedTimeZone})`
+            : `${res.invited ?? emails.length} recipients`,
         });
         setBulkText("");
       } else {
@@ -192,17 +257,36 @@ const AdminInviteStudents = () => {
           courseId,
           htmlMessage,
           subject,
+          scheduledAt,
+          timeZone: selectedTimeZone,
         });
-        toast({ title: res.message || "CSV invitations sent" });
+        toast({
+          title: res.message || (scheduledAt ? "CSV invitations scheduled" : "CSV invitations sent"),
+          description: scheduledAt
+            ? `${scheduledAt.replace("T", " ")} (${selectedTimeZone})`
+            : undefined,
+        });
         setCsvFile(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
 
-      setActiveSchedule(null);
-    } catch (e) {
+      setSubject("");
+      setHtmlMessage("");
+      setSuggestedCourseIds([]);
+
+      if (isScheduled) {
+        setIsScheduled(false);
+        setScheduleDate("");
+        setScheduleTime("");
+      }
+    } catch (e: any) {
+      const apiMsg =
+        e?.response?.data?.message ||
+        e?.response?.data?.error ||
+        (e instanceof Error ? e.message : "Failed to send invitations");
       toast({
-        title: "Failed to send",
-        description: (e as Error).message,
+        title: scheduledAt ? "Failed to schedule" : "Failed to send",
+        description: apiMsg,
         variant: "destructive",
       });
     } finally {
@@ -363,34 +447,46 @@ const AdminInviteStudents = () => {
             {/* Schedule block */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-foreground">Schedule (optional)</span>
-                <Button variant="outline" size="sm" onClick={() => setShowSchedule((s) => !s)}>
-                  Schedule
+                <div>
+                  <span className="text-sm font-medium text-foreground">Schedule (optional)</span>
+                  <p className="text-xs text-muted-foreground">
+                    {isScheduled
+                      ? "Invitations will be queued and sent at the scheduled date & time."
+                      : "Leave off to send invitations immediately."}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant={isScheduled ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setIsScheduled((s) => !s)}
+                >
+                  <Clock className="mr-1.5 h-3.5 w-3.5" />
+                  {isScheduled ? "Scheduled" : "Schedule for Later"}
                 </Button>
               </div>
 
-              {showSchedule && (
+              {isScheduled && (
                 <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-medium text-foreground">Create New Schedule</h4>
+                    <h4 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      <CalendarIcon className="h-4 w-4 text-muted-foreground" />
+                      Schedule Delivery
+                    </h4>
                     <button
                       type="button"
-                      onClick={() => setShowSchedule(false)}
+                      onClick={() => setIsScheduled(false)}
+                      aria-label="Cancel scheduling"
                       className="text-muted-foreground hover:text-foreground"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  <Field label="Course Title">
-                    <Input
-                      value={scheduleCourse}
-                      onChange={(e) => setScheduleCourse(e.target.value)}
-                    />
-                  </Field>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-3">
                     <Field label="Date">
                       <Input
                         type="date"
+                        min={nowInSelectedTz.date}
                         value={scheduleDate}
                         onChange={(e) => setScheduleDate(e.target.value)}
                       />
@@ -398,53 +494,36 @@ const AdminInviteStudents = () => {
                     <Field label="Time">
                       <Input
                         type="time"
+                        min={
+                          scheduleDate === nowInSelectedTz.date
+                            ? nowInSelectedTz.time.slice(0, 5)
+                            : undefined
+                        }
                         value={scheduleTime}
                         onChange={(e) => setScheduleTime(e.target.value)}
                       />
                     </Field>
-                  </div>
-                  <Button size="sm" onClick={createSchedule}>
-                    Create Schedule
-                  </Button>
-                </div>
-              )}
-
-              {schedules.length > 0 && (
-                <div className="space-y-2">
-                  {schedules.map((s) => {
-                    const selected = activeSchedule?.id === s.id;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setActiveSchedule(selected ? null : s)}
-                        className={`w-full rounded-lg border p-3 text-left transition ${
-                          selected
-                            ? "border-primary bg-primary/5"
-                            : "border-border bg-card hover:border-primary/50"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-sm font-medium text-foreground">{s.courseTitle}</p>
-                            <p className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                              <span className="inline-flex items-center gap-1">
-                                <CalendarIcon className="h-3 w-3" />
-                                {format(new Date(s.date), "MMM d, yyyy")}
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-3 w-3" /> {s.time}
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <Users className="h-3 w-3" /> {s.recipientsCount} students
-                              </span>
-                            </p>
+                    <Field label="Timezone">
+                      <Select value={timeZone} onValueChange={setTimeZone}>
+                        <SelectTrigger>
+                          <div className="flex items-center gap-1.5 truncate">
+                            <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <SelectValue placeholder="Select timezone" />
                           </div>
-                          <span className="text-xs text-muted-foreground">{s.status}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
+                        </SelectTrigger>
+                        <SelectContent>
+                          {timezoneOptions.map((tz) => (
+                            <SelectItem key={tz.value} value={tz.value}>
+                              {tz.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Detected browser timezone: <span className="font-medium text-foreground">{detectedTimeZone}</span>
+                  </p>
                 </div>
               )}
             </div>
@@ -456,8 +535,18 @@ const AdminInviteStudents = () => {
               <Link to="/admin/students">Cancel</Link>
             </Button>
             <Button onClick={submit} disabled={submitting}>
-              <Mail className="mr-2 h-4 w-4" />
-              {submitting ? "Sending..." : "Send Invitations"}
+              {isScheduled ? (
+                <Clock className="mr-2 h-4 w-4" />
+              ) : (
+                <Mail className="mr-2 h-4 w-4" />
+              )}
+              {submitting
+                ? isScheduled
+                  ? "Scheduling..."
+                  : "Sending..."
+                : isScheduled
+                  ? "Schedule Invitations"
+                  : "Send Invitations"}
             </Button>
           </div>
         </div>
